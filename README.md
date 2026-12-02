@@ -67,6 +67,12 @@ When a message contains credentials, a small pop-up asks what to do (macOS, or L
 
 **How auto-send works:** Claude Code hooks can block a message but can't change it. So the guard blocks the original, puts the placeholder version on your clipboard, and on macOS pastes it and presses Enter in the same terminal window. The first time, macOS asks you to allow your terminal app (Terminal, iTerm, VS Code…) under **System Settings → Privacy & Security → Accessibility**. If that's not allowed, or you've switched to another app, nothing is typed; just press Cmd+V and Enter yourself. On Linux and Windows, the message is copied for you to paste. To switch auto-send off, set `"auto_send": false` in `.prd/config.json`.
 
+When a message is stopped but not sent automatically, the guard tells you why. To check your setup (pop-up, clipboard, macOS permissions, recent guard events), run:
+
+```bash
+python3 .prd/vault.py doctor
+```
+
 When there's no pop-up (Windows, SSH, or a desktop that can't show it), the message is blocked, and the rewritten message is shown for you to copy. You switch modes by starting a message with a tag:
 
 | Tag at the start of a message | Effect |
@@ -89,7 +95,7 @@ You resend the message with `{{SERVER_IP}}` and `{{DATABASE_URL}}`. From then on
 - **To see your docs with real values**, run `python3 .prd/vault.py reveal PRD.md` yourself. It writes `PRD.revealed.md`, which is git-ignored and blocked from Claude.
 - **Claude can't read secret files**: `.env`, `.prd/vault.json`, `*.revealed.*`, keys and `.pem` files are blocked by a hook. `.env.example` and `.env.template` stay readable.
 
-What it detects: public IPv4 addresses, connection strings with passwords, managed database hosts (AWS RDS, Azure, MongoDB Atlas, Supabase, Neon, PlanetScale, Upstash and others), **server and database hostnames** (for example `claude-rds.xyz12ab.aws.amazon.com`, `db.yourcompany.com`, `api.prod.yourcompany.com`, anything on a database port such as `:5432`, plus any domain you list in `.prd/guard-watch.txt`), `KEY=value` lines with secret-like names, API tokens (OpenAI, Anthropic, AWS, GitHub, GitLab, Slack, Google, Stripe, JWTs), private keys, and any value already stored in your vault.
+What it detects: public IPv4 addresses, connection strings with passwords, managed database hosts (AWS RDS, Azure, MongoDB Atlas, Supabase, Neon, PlanetScale, Upstash and others), **server and database hostnames** (for example `claude-rds.xyz12ab.aws.amazon.com`, `db.yourcompany.com`, `api.prod.yourcompany.com`, anything on a database port such as `:5432`, plus any domain you list in `.prd/guard-watch.txt`, and any address that follows words like "rds endpoint", "db host" or "server"), `KEY=value` lines with secret-like names, API tokens (OpenAI, Anthropic, AWS, GitHub, GitLab, Slack, Google, Stripe, JWTs), private keys, and any value already stored in your vault.
 
 ### Vault commands
 
@@ -102,6 +108,7 @@ python3 .prd/vault.py import .env          # move an existing .env into the vaul
 python3 .prd/vault.py reveal PRD.md        # PRD.revealed.md with real values, for your eyes
 python3 .prd/vault.py remove DB_HOST
 python3 .prd/vault.py mode auto         # ask | auto | manual | off
+python3 .prd/vault.py doctor            # check pop-up, auto-send and permissions
 ```
 
 Claude uses `run`, `render`, `import`, `mask` and `scan`. Each of these prints placeholders, never values.

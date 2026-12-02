@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0 (2026-12-02)
+
+- **More reliable auto-send**: it works when macOS can't report the app in front, by falling back to your terminal app (Terminal, iTerm2, VS Code, Cursor, Warp, Ghostty, WezTerm and others). It clears the input line before pasting, so the paste is never added to leftover text.
+- **Says why**: when a message isn't sent automatically, the block message gives the reason.
+- **`vault.py doctor`**: checks mode, pop-up, clipboard, terminal detection and macOS permissions, and shows recent guard events from `.prd/guard.log` (no secret values).
+- **Context detection**: an address that follows words like "rds endpoint", "db host" or "server" is treated as a secret even if its name looks harmless.
+
 ## 1.5.1 (2026-12-02)
 
 - **Wider hostname detection**: server and database hostnames are now caught, for example `claude-rds.abc123.aws.amazon.com`, `db.company.com`, `api.prod.company.com`, cloud endpoint IDs, and any host on a database port. Public sites such as `www.mongodb.com`, `redis.io`, `github.com` and file names such as `db.config.ts` aren't flagged.

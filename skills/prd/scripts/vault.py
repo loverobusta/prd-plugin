@@ -11,6 +11,7 @@ User commands (run these in your own terminal):
   python3 .prd/vault.py set NAME               store a secret (typed hidden)
   python3 .prd/vault.py list                   show stored names (never values)
   python3 .prd/vault.py remove NAME            delete a secret
+  python3 .prd/vault.py doctor                 check the guard setup (pop-up, auto-send, permissions)
   python3 .prd/vault.py mode [ask|auto|manual|off]
                                                what to do when a message has secrets:
                                                ask = pop-up each time (default),
@@ -77,7 +78,7 @@ def ensure_vault_dir(root):
     gi = os.path.join(d, ".gitignore")
     if not os.path.exists(gi):
         with open(gi, "w") as f:
-            f.write("# Never commit real secrets\nvault.json\n")
+            f.write("# Never commit real secrets\nvault.json\nguard.log\n.autosend\n")
     script = os.path.join(d, "vault.py")
     if not os.path.exists(script) and os.path.abspath(script) != os.path.abspath(__file__):
         try:
@@ -227,6 +228,15 @@ def classify_host(host, port=None):
     return None
 
 
+CONTEXT_HOST = re.compile(
+    r"(?i)\b(?:endpoint|host(?:name)?|server|db|database|rds|redis|mongo(?:db)?|mysql|postgres(?:ql)?|"
+    r"cluster|instance|bastion|vps|ec2)\b"
+    r"(?:\s+(?:ip|url|address|endpoint|host|hostname|name|domain))?"
+    r"\s*(?:is|=|:|-|–|—|at|on|->)?\s*"
+    r"([a-zA-Z0-9][a-zA-Z0-9-]*(?:\.[a-zA-Z0-9-]+)+)(?::\d{2,5})?(?![\w.-]*\})"
+)
+
+
 def load_watchlist(root):
     p = os.path.join(vault_dir(root), "guard-watch.txt")
     try:
@@ -313,6 +323,13 @@ def detect(text, vault=None, allow=frozenset(), watch=()):
             add(name, m.group(0))
     for m in DB_HOST.finditer(text):
         add("DB_HOST", m.group(0))
+    for m in CONTEXT_HOST.finditer(text):
+        host = m.group(1)
+        last = host.rsplit(".", 1)[-1].lower()
+        if (last.isalpha() and len(last) >= 2 and last not in FILE_EXTENSIONS
+                and not re.fullmatch(r"\d+(\.\d+)+", host)):
+            add("DB_HOST" if re.search(r"(?i)\b(db|database|rds|redis|mongo|mysql|postgres)", m.group(0))
+                else "SERVER_HOST", m.group(0)[m.start(1) - m.start():])
     for m in HOSTNAME.finditer(text):
         host, port = m.group(1), m.group(2)
         kind = classify_host(host, port)
@@ -437,66 +454,180 @@ def copy_to_clipboard(text):
     return False
 
 
+VERSION = "1.6.0"
+GUARD_LOG = "guard.log"
+TERMINAL_APPS = {  # TERM_PROGRAM value -> macOS process names
+    "Apple_Terminal": ["Terminal"], "iTerm.app": ["iTerm2", "iTerm"], "vscode": ["Code", "Cursor", "Windsurf"],
+    "WarpTerminal": ["Warp", "stable"], "ghostty": ["Ghostty", "ghostty"], "WezTerm": ["WezTerm", "wezterm-gui"],
+    "Hyper": ["Hyper"], "Tabby": ["Tabby"], "zed": ["Zed"],
+}
+ALL_TERMINALS = sorted({n for names in TERMINAL_APPS.values() for n in names} |
+                       {"Alacritty", "alacritty", "kitty", "Rio", "Wave", "JetBrains Toolbox", "PyCharm",
+                        "IntelliJ IDEA", "WebStorm", "Claude"})
+
+
+def guard_log(root, event, **fields):
+    """Append one line to .prd/guard.log (never contains secret values)."""
+    try:
+        import time
+        d = vault_dir(root)
+        if not os.path.isdir(d):
+            return
+        p = os.path.join(d, GUARD_LOG)
+        line = json.dumps(dict({"t": time.strftime("%Y-%m-%d %H:%M:%S"), "event": event}, **fields))
+        lines = []
+        if os.path.exists(p):
+            with open(p) as f:
+                lines = f.read().splitlines()[-199:]
+        lines.append(line)
+        with open(p, "w") as f:
+            f.write("\n".join(lines) + "\n")
+    except OSError:
+        pass
+
+
 def frontmost_app():
     """Name of the app in front (macOS), read without any special permission."""
     if sys.platform != "darwin" or not shutil.which("lsappinfo"):
         return None
     try:
         asn = subprocess.run(["lsappinfo", "front"], capture_output=True, timeout=3).stdout.decode().strip()
+        if not asn:
+            return None
         out = subprocess.run(["lsappinfo", "info", "-only", "name", asn], capture_output=True,
                              timeout=3).stdout.decode()
     except (OSError, subprocess.SubprocessError):
         return None
-    m = re.search(r'"(?:LSDisplayName|name)"\s*=\s*"([^"]+)"', out)
+    m = re.search(r'"(?:LSDisplayName|name|CFBundleName)"\s*=\s*"([^"]+)"', out)
     return m.group(1) if m else None
 
 
+def target_apps(front_app):
+    """Apps the auto-send may type into: the app in front when the message was sent, else the terminal."""
+    names = []
+    if front_app:
+        names.append(front_app)
+    names += TERMINAL_APPS.get(os.environ.get("TERM_PROGRAM", ""), [])
+    if not names:
+        names = ALL_TERMINALS
+    return sorted(set(names))
+
+
 AUTOSEND_STAMP = ".autosend"
+AUTOSEND_REASONS = {
+    "not_mac": "auto-send only works on macOS",
+    "no_osascript": "osascript isn't available",
+    "config_off": "auto_send is false in .prd/config.json",
+    "recent": "it already auto-sent in the last 20 seconds (loop protection)",
+    "spawn_failed": "the background helper couldn't start",
+}
 
 
 def schedule_autosend(root, front_app):
     """Paste the clipboard and press Enter in the same terminal, right after this hook returns.
 
-    macOS only. Returns False when it can't be done, so the caller falls back to "paste it yourself".
+    macOS only. Returns (True, None) or (False, reason_code).
     """
-    if sys.platform != "darwin" or not front_app or not shutil.which("osascript"):
-        return False
+    if sys.platform != "darwin":
+        return False, "not_mac"
+    if not shutil.which("osascript"):
+        return False, "no_osascript"
     if load_config(root).get("auto_send") is False or os.environ.get("PRD_GUARD_NO_AUTOSEND"):
-        return False
+        return False, "config_off"
+    import time
     stamp = os.path.join(vault_dir(root), AUTOSEND_STAMP)
     try:  # never auto-send twice within 20 s: stops any chance of a loop
-        import time
         if os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < 20:
-            return False
+            return False, "recent"
         with open(stamp, "w") as f:
             f.write(str(time.time()))
     except OSError:
-        return False
+        pass
     try:
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), "_autosend", front_app],
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "_autosend", root,
+                          json.dumps(target_apps(front_app))],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True, close_fds=True)
-        return True
+        return True, None
     except OSError:
-        return False
+        return False, "spawn_failed"
 
 
-def _autosend(front_app):
+def _applescript_list(names):
+    return "{" + ", ".join('"%s"' % n.replace('"', "") for n in names) + "}"
+
+
+def _autosend(root, apps_json):
     import time
-    time.sleep(0.8)  # let Claude Code show the block message and clear the input
-    deadline = time.time() + 4
-    while time.time() < deadline:  # only type into the same app the user was typing in
-        if frontmost_app() == front_app:
-            break
-        time.sleep(0.25)
+    try:
+        apps = json.loads(apps_json)
+    except ValueError:
+        apps = ALL_TERMINALS
+    time.sleep(0.9)  # let Claude Code show the block message and reset its input
+    script = (
+        'set targets to %s\n'
+        'repeat 16 times\n'
+        '  tell application "System Events" to set f to name of first application process whose frontmost is true\n'
+        '  if targets contains f then\n'
+        '    tell application "System Events"\n'
+        '      keystroke "u" using control down\n'
+        '      delay 0.1\n'
+        '      keystroke "v" using command down\n'
+        '      delay 0.3\n'
+        '      key code 36\n'
+        '    end tell\n'
+        '    return "sent:" & f\n'
+        '  end if\n'
+        '  delay 0.25\n'
+        'end repeat\n'
+        'return "skipped:" & f' % _applescript_list(apps))
+    try:
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, timeout=15)
+        out = r.stdout.decode().strip()
+        err = r.stderr.decode().strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        out, err = "", str(e)
+    if out.startswith("sent:"):
+        guard_log(root, "autosend_sent", app=out[5:])
+    elif out.startswith("skipped:"):
+        guard_log(root, "autosend_skipped", reason="front app was %s, expected one of %s" % (out[8:], apps))
     else:
-        return 0
-    script = ('tell application "System Events"\n'
-              '  keystroke "v" using command down\n'
-              '  delay 0.25\n'
-              '  key code 36\n'
-              'end tell')
-    subprocess.run(["osascript", "-e", script], capture_output=True, timeout=10)
+        hint = ("macOS Accessibility permission missing for your terminal app"
+                if ("1002" in err or "assistive" in err.lower() or "not allowed" in err.lower()
+                    or "-1719" in err or "-25211" in err) else err[:200])
+        guard_log(root, "autosend_failed", reason=hint)
+    return 0
+
+
+def cmd_doctor(root):
+    print("PRD Writer secrets guard %s" % VERSION)
+    print("  project root     : %s" % root)
+    print("  vault folder     : %s" % ("ok" if os.path.isdir(vault_dir(root)) else "missing (run init)"))
+    print("  python           : %s" % sys.executable)
+    print("  platform         : %s" % sys.platform)
+    print("  mode             : %s" % get_mode(root))
+    print("  auto_send        : %s" % (load_config(root).get("auto_send") is not False))
+    print("  stored secrets   : %d" % len(load_vault(root)))
+    print("  pop-up available : %s" % _gui_available())
+    print("  TERM_PROGRAM     : %s" % (os.environ.get("TERM_PROGRAM") or "(not set)"))
+    print("  front app now    : %s" % (frontmost_app() or "(unknown)"))
+    print("  auto-send targets: %s" % ", ".join(target_apps(frontmost_app())))
+    clip = next((c for c in ("pbcopy", "wl-copy", "xclip", "xsel", "clip") if shutil.which(c)), None)
+    print("  clipboard tool   : %s" % (clip or "none found"))
+    if sys.platform == "darwin" and shutil.which("osascript"):
+        r = subprocess.run(["osascript", "-e", 'tell application "System Events" to get name of first '
+                            'application process whose frontmost is true'], capture_output=True, timeout=10)
+        ok = r.returncode == 0
+        print("  System Events    : %s" % ("ok" if ok else "blocked: " + r.stderr.decode().strip()[:160]))
+        if not ok:
+            print("    -> allow your terminal app in System Settings > Privacy & Security > Automation "
+                  "(System Events) and > Accessibility, then restart the terminal.")
+    p = os.path.join(vault_dir(root), GUARD_LOG)
+    if os.path.exists(p):
+        print("  last guard events:")
+        with open(p) as f:
+            for line in f.read().splitlines()[-8:]:
+                print("    " + line)
     return 0
 
 
@@ -608,7 +739,9 @@ def hook_prompt():
 
         action = mode
         if mode == "ask":
-            action = ask_choice(summary) or "auto"
+            picked = ask_choice(summary)
+            guard_log(root, "asked", choice=picked or "no pop-up (used auto)")
+            action = picked or "auto"
         if action == "once":
             _emit({"systemMessage": "Secrets guard: sent with real values (this message only)."})
             return 0
@@ -626,7 +759,15 @@ def hook_prompt():
         if action == "auto":
             copied = copy_to_clipboard(rewritten)
             clean = not detect(rewritten, load_vault(root), load_allowlist(root), load_watchlist(root))
-            sending = copied and clean and schedule_autosend(root, front_app)
+            if not copied:
+                sending, why = False, "no clipboard tool found"
+            elif not clean:
+                sending, why = False, "the rewritten message still looks like it has a secret"
+            else:
+                sending, code = schedule_autosend(root, front_app)
+                why = AUTOSEND_REASONS.get(code, code)
+            guard_log(root, "blocked", action="auto", autosend=bool(sending), why=why if not sending else None,
+                      front_app=front_app, found=[n for n, _ in pairs])
             if sending:
                 _emit({
                     "decision": "block",
@@ -639,8 +780,11 @@ def hook_prompt():
                 return 0
             body = (("Your message with placeholders is copied to the clipboard. Paste it and press Enter:\n\n"
                      if copied else "Copy this message with placeholders and send it:\n\n")
-                    + "    " + rewritten.replace("\n", "\n    ") + "\n\n")
+                    + "    " + rewritten.replace("\n", "\n    ") + "\n\n"
+                    + "(Not sent automatically because %s. Run `python3 .prd/vault.py doctor` for details.)\n\n"
+                    % why)
         else:
+            guard_log(root, "blocked", action="manual", found=[n for n, _ in pairs])
             body = ("Send your message again using the placeholders above, for example {{%s}}.\n\n"
                     % stored[0][0])
         tail = ("Real API calls still work with placeholders: Claude runs them through vault.py, which swaps "
@@ -910,8 +1054,10 @@ def main(argv):
         return hook_prompt()
     if cmd == "hook-tool":
         return hook_tool()
-    if cmd == "_autosend" and len(rest) == 1:
-        return _autosend(rest[0])
+    if cmd == "_autosend" and len(rest) == 2:
+        return _autosend(rest[0], rest[1])
+    if cmd in ("doctor", "version"):
+        return cmd_doctor(project_root()) if cmd == "doctor" else print(VERSION) or 0
     root = project_root()
     if cmd == "init":
         return cmd_init(root)
