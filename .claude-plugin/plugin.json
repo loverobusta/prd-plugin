@@ -1,12 +1,12 @@
 {
   "name": "prd-writer",
   "description": "Plan apps before building: step-by-step discovery docs, a build-ready PRD.md, plain-language feature specs, self-review, model routing (Opus research, Sonnet build, Haiku quick) and a secrets guard that hides real IPs, DB endpoints and .env values behind placeholders.",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "author": {
     "name": "loverobusta"
   },
-  "homepage": "https://github.com/loverobusta/prd-skill",
-  "repository": "https://github.com/loverobusta/prd-skill",
+  "homepage": "https://github.com/loverobusta/prd-plugin",
+  "repository": "https://github.com/loverobusta/prd-plugin",
   "license": "MIT",
   "keywords": [
     "prd",

@@ -123,14 +123,14 @@ Fine-tuning: list values that should never be treated as secrets in `.prd/guard-
 ### Claude Code (plugin, recommended: includes the secrets guard hooks)
 
 ```bash
-claude plugin marketplace add loverobusta/prd-skill
+claude plugin marketplace add loverobusta/prd-plugin
 claude plugin install prd-writer@loverobusta-prd
 ```
 
 Or inside a Claude Code session:
 
 ```
-/plugin marketplace add loverobusta/prd-skill
+/plugin marketplace add loverobusta/prd-plugin
 /plugin install prd-writer@loverobusta-prd
 ```
 
@@ -190,7 +190,7 @@ dist/prd.zip               upload-ready package for Claude apps (main skill)
 
 ## Contributing
 
-Ideas and bug reports are welcome in [Issues](https://github.com/loverobusta/prd-skill/issues). Running `/prd review-skill` in your own project produces a ready-made issue text.
+Ideas and bug reports are welcome in [Issues](https://github.com/loverobusta/prd-plugin/issues). Running `/prd review-skill` in your own project produces a ready-made issue text.
 
 ## License
 

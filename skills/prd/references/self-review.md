@@ -65,4 +65,4 @@ When the user asks to review, upgrade or improve the skill itself:
    - Length: anything that could move from `SKILL.md` into a reference file
    - Safety: any path where a secret could still slip through
 3. Reply with a prioritised list (High / Medium / Low). For each item give the problem, the evidence, and the **exact proposed edit** (a before/after or a diff of the file and section).
-4. Ask which edits to apply. If the user has a clone of the skill's repository open (for example `prd-skill/`), apply the approved edits there, bump `version` in `.claude-plugin/plugin.json`, and add an entry to `CHANGELOG.md`. Otherwise, give the edits as a ready-to-paste block, or as a GitHub issue text for `loverobusta/prd-skill`.
+4. Ask which edits to apply. If the user has a clone of the skill's repository open (for example `prd-plugin/`), apply the approved edits there, bump `version` in `.claude-plugin/plugin.json`, and add an entry to `CHANGELOG.md`. Otherwise, give the edits as a ready-to-paste block, or as a GitHub issue text for `loverobusta/prd-plugin`.

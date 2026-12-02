@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2 (2026-12-02)
+
+- Repository renamed to `loverobusta/prd-plugin`; the install commands and links are updated. The old `prd-skill` address redirects.
+
 ## 1.3.1 (2026-12-02)
 
 - Model routing is now **step 0 of every PRD session**: the skill asks for model choices first (or shows the saved choice in one line), before discovery or any other question. In Claude apps it opens with a one-line model tip.
