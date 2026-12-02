@@ -15,10 +15,10 @@ If the project already has these files, read them first and only fill gaps.
 
 ## How to run it
 
-**One step at a time.** Each step is one message from you with **2–4 questions**. Write that step's file, show a 3-line summary, ask "Good, or anything to change?", then move to the next step. Never dump all the questions at once.
+**One step at a time.** Each step is one question call from you with **2–4 questions**. Write that step's file, show a 3-line summary, ask "Good, or anything to change?", then move to the next step. Never dump all the questions at once.
 
 For every question:
-- Offer **2–4 likely answers** based on what you know so far, so the user can just pick one, and always allow their own answer. Use a multiple-choice question tool if you have one.
+- Offer **2–4 likely answers** based on what you know so far, as **selectable options** (`AskUserQuestion` in Claude Code; see "Asking the user" in `SKILL.md`). The user picks one with the arrow keys and Enter, or types their own answer. Ask open questions, such as "describe the idea in your own words", as plain text.
 - Accept "skip" or "you decide". Then write your best guess marked `[assumed]` so it is easy to find and correct later.
 - Keep the user's words. Don't polish their meaning away.
 

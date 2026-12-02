@@ -1,7 +1,7 @@
 {
   "name": "prd-writer",
   "description": "Plan apps before building: step-by-step discovery docs, a build-ready PRD.md, plain-language feature specs, self-review, model routing (Opus research, Sonnet build, Haiku quick) and a secrets guard that hides real IPs, DB endpoints and .env values behind placeholders.",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "author": {
     "name": "loverobusta"
   },

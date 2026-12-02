@@ -27,7 +27,7 @@ Score the PRD against each check: ✅ pass · ⚠️ partial · ❌ missing.
 Reply with:
 - **Score**: `n/15 ✅`
 - **Top 3 gaps**, each with the exact section and a one-line fix
-- An offer: "Want me to fix these now?"
+- Then ask with options, under the header `Fix gaps`: **Fix all now (Recommended)** · **Pick which to fix** · **Leave as is**.
 
 Fix ❌ items in **Secrets** (13) and **Consistency** (14) right away without asking. A leaked credential or a contradictory spec is never optional.
 
@@ -65,4 +65,4 @@ When the user asks to review, upgrade or improve the skill itself:
    - Length: anything that could move from `SKILL.md` into a reference file
    - Safety: any path where a secret could still slip through
 3. Reply with a prioritised list (High / Medium / Low). For each item give the problem, the evidence, and the **exact proposed edit** (a before/after or a diff of the file and section).
-4. Ask which edits to apply. If the user has a clone of the skill's repository open (for example `prd-plugin/`), apply the approved edits there, bump `version` in `.claude-plugin/plugin.json`, and add an entry to `CHANGELOG.md`. Otherwise, give the edits as a ready-to-paste block, or as a GitHub issue text for `loverobusta/prd-plugin`.
+4. Ask which edits to apply, as a multi-select question (one option per edit, up to 4 per question). If the user has a clone of the skill's repository open (for example `prd-plugin/`), apply the approved edits there, bump `version` in `.claude-plugin/plugin.json`, and add an entry to `CHANGELOG.md`. Otherwise, give the edits as a ready-to-paste block, or as a GitHub issue text for `loverobusta/prd-plugin`.

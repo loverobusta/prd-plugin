@@ -10,7 +10,7 @@ Use the right model for each kind of work: big models for research and hard thin
 
 ## 1. Ask at the start (once per project)
 
-This is **Step 0 of every PRD session**: it comes before the discovery-or-PRD question, before reading code, and before any other question. If `.prd/config.json` has no `"models"` key, ask these in **one** message (use a multiple-choice question tool if you have one). If models are already saved, just show them in one line and continue:
+This is **Step 0 of every PRD session**: it comes before the discovery-or-PRD question, before reading code, and before any other question. If `.prd/config.json` has no `"models"` key, ask these as **selectable options in one call** (`AskUserQuestion` in Claude Code), with the headers `Research`, `Build`, `Quick Qs` and `Mode`, and the recommended option first in each. If models are already saved, just show them in one line and continue:
 
 1. Model for **research and heavy tasks**: Opus *(recommended)* · Sonnet · Fable (if the account has it)
 2. Model for **building / executing**: Sonnet *(recommended)* · Opus · Haiku

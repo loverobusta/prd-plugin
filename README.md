@@ -6,6 +6,8 @@ PRD Writer takes you from a vague idea to build-ready product docs, step by step
 
 ## What it does
 
+Every choice appears as **selectable options** in Claude Code: move with ↑/↓, press Enter, or type your own answer.
+
 | Mode | You say | You get |
 |---|---|---|
 | **Discovery** | "I want to build something for my generator business… not sure exactly" | Guided questions, one step at a time, producing `product/vague-goal.md`, `goal.md`, `audience.md`, `context.md` and `instructions.md` (including what the agent must **never** do) |

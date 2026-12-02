@@ -9,6 +9,33 @@ Turn an idea into product docs that a team, or an AI coding agent, can build fro
 
 If the user typed something after the command (`/prd`, or `/prd-writer:prd` as a plugin) or described the idea in their message, start from it.
 
+## Asking the user: always as selectable options
+
+Whenever the user has to pick between options, use your **multiple-choice question tool**: `AskUserQuestion` in Claude Code, or the equivalent in other apps. The user then moves through the options with the arrow keys and presses Enter to choose, instead of typing a number. Never write the options as a numbered list in chat when that tool is available.
+
+- **Per question:** 2–4 options. The label is 1–5 words, and the description is one short line saying what happens. Put the recommended option first and add " (Recommended)" to its label. Don't add an "Other" option, because the tool adds a free-text answer automatically.
+- **Per call:** up to 4 questions. Each has a short header chip of 12 characters or fewer, such as `Next step`, `Models`, `Audience` or `Notify by`.
+- **Context first:** before the question, write one or two lines of context. For example: "There's already a PRD.md here: *Grazy Admin: Customer Enquiry Management* (draft, team, all 16 sections, 3 `[evidence needed]` gaps; backend and frontend are built)."
+- **Other questions:** open questions with no sensible options, such as "Describe the idea in your own words", are asked as plain text.
+- **Without the tool** (for example in some chat apps, or in an unattended run), fall back to a short numbered list.
+
+### Standard menus
+
+**Existing PRD found:** header `Next step`
+
+| Label | Description |
+|---|---|
+| Add a new feature | Describe it in plain words, and I'll spec it in product/features.md (usual for a built app) |
+| Update the PRD | Send changes, or I'll fill gaps such as evidence and open questions |
+| Health check | Score the PRD and list its top gaps |
+| Start fresh | Replace it with a new PRD |
+
+When the app is already built, put **Add a new feature** first and mark it (Recommended). When it isn't built yet, put **Update the PRD** first.
+
+**No PRD yet:** header `How to start`. Options: **Step by step (Recommended)**, meaning goal → audience → context → rules → PRD; and **PRD straight away**, meaning the PRD is written now and anything missing is asked in one go.
+
+**Model routing:** see `references/models.md` §1. That's four questions in one call, with the headers `Research`, `Build`, `Quick Qs` and `Mode`.
+
 ## Step 0: Model routing (always first)
 
 Before anything else in a session, including the discovery-or-PRD question and before reading code:
@@ -31,7 +58,7 @@ If the user answers "default" or skips, use Opus / Sonnet / Haiku in auto mode.
 | mentions servers, IPs, databases, domains, `.env`, keys or passwords | **Secrets guard**: always on, in every mode | `references/secrets-guard.md` |
 | says `/prd models` or "change models" | **Model routing** setup (also Step 0 of every session) | `references/models.md` |
 
-If it's unclear whether the user wants discovery or a direct PRD, ask once: "Do you want to go step by step (goal → audience → context → rules → PRD), or should I write the PRD straight away?"
+If it's unclear whether the user wants discovery or a direct PRD, ask once with the **No PRD yet** menu above.
 
 ## Secrets guard (always on)
 
@@ -45,7 +72,7 @@ Use the right model for the job: **research and heavy work → Opus**, **buildin
 
 ### Step 1: Read the context first
 - Read `product/*.md` if it exists: `goal.md`, `audience.md`, `context.md`, `instructions.md`. Never break a rule in `instructions.md`.
-- Look for an existing `PRD.md` or `docs/PRD.md`. If one exists, ask whether to **update** it or **start fresh**.
+- Look for an existing `PRD.md` or `docs/PRD.md`. If one exists, summarise it in a line or two and show the **Existing PRD found** menu above.
 - In an existing codebase, check `README`, `package.json`, `requirements.txt`, the framework config files and any database/schema files. Infer the real tech stack and data model; don't ask about things the code already answers.
 - With no codebase (a new idea, or a chat app without a project), skip the code checks.
 
@@ -58,7 +85,7 @@ You need these six inputs:
 5. **Features**: a bullet list.
 6. **Audience**: a solo builder working with an AI co-pilot, or a team (Dev / QA / Design). This sets the depth.
 
-Ask all missing questions in **one message, 5 questions at most** (combine related inputs when needed). If the user says "just go", proceed and list your assumptions at the top of your reply.
+Ask all missing questions in **one go**, as selectable options with likely answers: up to 4 per call, and at most 2 calls. Combine related inputs when needed. If the user says "just go", proceed and list your assumptions at the top of your reply.
 
 ### Step 3: Write the PRD to the file
 - Default path: `PRD.md` at the repo root, or `docs/PRD.md` if a `docs/` folder already exists.

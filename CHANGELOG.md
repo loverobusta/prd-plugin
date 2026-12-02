@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0 (2026-12-02)
+
+- **Selectable options everywhere**: every choice the skill offers (the existing-PRD menu, step by step or PRD straight away, model routing, discovery questions, feature clarifications, fixing health-check gaps, next steps) now uses Claude Code's question picker. You move with the arrow keys and press Enter instead of typing numbers. Without the picker, it falls back to a numbered list.
+
 ## 1.4.0 (2026-12-02)
 
 - **Auto-send**: with auto placeholders, the guard now sends the rewritten message for you (on macOS it pastes it and presses Enter in the same terminal), so you don't have to paste it. It falls back to the clipboard if macOS Accessibility permission isn't granted or another app is in front. It never auto-sends twice within 20 seconds.
