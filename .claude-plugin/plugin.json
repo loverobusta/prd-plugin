@@ -1,0 +1,12 @@
+{
+  "name": "prd-writer",
+  "description": "Turn an app or feature idea into a complete, build-ready PRD.md: schema, user flows, edge cases, acceptance criteria, metrics, Mermaid diagrams and a task breakdown.",
+  "version": "1.0.0",
+  "author": {
+    "name": "loverobusta"
+  },
+  "homepage": "https://github.com/loverobusta/prd-skill",
+  "repository": "https://github.com/loverobusta/prd-skill",
+  "license": "MIT",
+  "keywords": ["prd", "product-requirements", "spec", "planning", "product-management"]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "loverobusta-prd",
+  "description": "PRD Writer skill for Claude",
+  "owner": {
+    "name": "loverobusta"
+  },
+  "plugins": [
+    {
+      "name": "prd-writer",
+      "source": "./",
+      "description": "Turn an app or feature idea into a complete, build-ready PRD.md before you start coding."
+    }
+  ]
+}
