@@ -1,7 +1,7 @@
 {
   "name": "prd-writer",
-  "description": "Plan apps before building: step-by-step discovery docs, a build-ready PRD.md, plain-language feature specs, self-review, model routing (Opus research, Sonnet build, Haiku quick) and a secrets guard that hides real IPs, DB endpoints and .env values behind placeholders.",
-  "version": "1.6.0",
+  "description": "Answer a few questions and get a build-ready PRD.md; then add features any time with /feature, each written to features/feature-{name}.md.",
+  "version": "2.0.0",
   "author": {
     "name": "loverobusta"
   },
@@ -13,8 +13,6 @@
     "product-requirements",
     "spec",
     "planning",
-    "product-management",
-    "secrets",
-    "security"
+    "features"
   ]
 }

@@ -5,7 +5,6 @@ Use these sections in this order. For a solo + AI build, keep sections short and
 ```markdown
 # PRD: <Product / Feature name>
 _Last updated: <date> · Status: Draft · Version: 0.1_
-_Built from: product/goal.md · audience.md · context.md · instructions.md (if present)_
 
 ## 1. Objective
 One sentence: build <feature> for <user> so they can <action>, leading to <user outcome>.
@@ -54,7 +53,7 @@ Performance / page speed, security & privacy, accessibility, SEO (sitemap, robot
 | Metric | Type (primary / secondary / guardrail) | Baseline | Target | Time frame |
 
 ## 14. Integrations & Deployment
-Third-party services, host, build command, output dir, base dir, env var names (never values), backups. Servers and DB endpoints as `{{PLACEHOLDERS}}` only.
+Third-party services, host, build command, output dir, base dir, env var names (never values), backups.
 
 ## 15. Task Breakdown
 Ordered, small build steps (each one testable), starting with the MVP.
@@ -63,5 +62,5 @@ Ordered, small build steps (each one testable), starting with the MVP.
 | Question | Asked by | Answer | Status |
 
 ## 17. Changelog
-| Date | Change | Source (e.g. F-003, review) |
+| Date | Change | Source (e.g. feature-login, revision) |
 ```

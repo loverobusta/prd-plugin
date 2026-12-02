@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0 (2026-12-02)
+
+- **Simplified.** `/prd` now asks a few quick questions (who builds it, stack, MVP size, feature tracking) and writes `PRD.md`.
+- **New `/feature` command**: set up once by `/prd`, it turns a plain-language request into `features/feature-{name}.md`, adds it to `features/README.md`, and updates the PRD.
+- **Removed**: the secrets guard, model routing, discovery docs and self-review. The guard and model routing now live in [loverobusta/gatekeeper-plugin](https://github.com/loverobusta/gatekeeper-plugin).
+
 ## 1.6.0 (2026-12-02)
 
 - **More reliable auto-send**: it works when macOS can't report the app in front, by falling back to your terminal app (Terminal, iTerm2, VS Code, Cursor, Warp, Ghostty, WezTerm and others). It clears the input line before pasting, so the paste is never added to leftover text.

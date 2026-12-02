@@ -1,137 +1,82 @@
 ---
 name: "prd"
-description: "Plan an app or feature before building: step-by-step discovery docs (goal, audience, context, do/don't rules), a build-ready PRD.md, plain-language feature requests turned into features.md, model routing (Opus for research, Sonnet for building, Haiku for quick questions), and a secrets guard that keeps real IPs, DB endpoints and .env values hidden behind placeholders. Use when the user runs /prd, asks for a PRD, product spec, requirements doc or feature spec, wants to plan, scope or spec an app or feature, or asks to review or improve this skill."
+description: "Write or update a build-ready PRD.md for an app or feature after a few quick questions, and optionally set up a /feature command that writes each new feature to features/feature-{name}.md. Use when the user runs /prd, asks for a PRD, product spec or requirements doc, or asks to plan, spec or scope an app or feature."
 ---
 
 # PRD Writer
 
-Turn an idea into product docs that a team, or an AI coding agent, can build from without anyone explaining them. The docs are the single source of truth for the project.
+Turn an idea into a complete, build-ready `PRD.md` with as few questions as possible. The PRD must be good enough that a team, or an AI coding agent, can build from it without anyone explaining it.
 
-If the user typed something after the command (`/prd`, or `/prd-writer:prd` as a plugin) or described the idea in their message, start from it.
+If the user wrote something after `/prd` (or `/prd-writer:prd`), start from it.
 
-## Asking the user: always as selectable options
+## How to ask
 
-Whenever the user has to pick between options, use your **multiple-choice question tool**: `AskUserQuestion` in Claude Code, or the equivalent in other apps. The user then moves through the options with the arrow keys and presses Enter to choose, instead of typing a number. Never write the options as a numbered list in chat when that tool is available.
+Ask choices with your multiple-choice question tool (`AskUserQuestion` in Claude Code), so the user can pick with the arrow keys and Enter:
+- 2–4 options per question, with the recommended option first and " (Recommended)" added to its label.
+- Up to 4 questions per call, each with a short header (12 characters or fewer).
+- No "Other" option: the tool adds a free-text answer itself.
+- Without that tool, use a short numbered list.
 
-- **Per question:** 2–4 options. The label is 1–5 words, and the description is one short line saying what happens. Put the recommended option first and add " (Recommended)" to its label. Don't add an "Other" option, because the tool adds a free-text answer automatically.
-- **Per call:** up to 4 questions. Each has a short header chip of 12 characters or fewer, such as `Next step`, `Models`, `Audience` or `Notify by`.
-- **Context first:** before the question, write one or two lines of context. For example: "There's already a PRD.md here: *Grazy Admin: Customer Enquiry Management* (draft, team, all 16 sections, 3 `[evidence needed]` gaps; backend and frontend are built)."
-- **Other questions:** open questions with no sensible options, such as "Describe the idea in your own words", are asked as plain text.
-- **Without the tool** (for example in some chat apps, or in an unattended run), fall back to a short numbered list.
+Keep it to **one round of questions** where possible, and two at most.
 
-### Standard menus
+## Step 1: Read what's there
+- If `PRD.md` or `docs/PRD.md` exists, summarise it in one line and ask (header `Next step`):
+  **Update the PRD** · **Add a feature** (only if `features/` exists: tell them to use `/feature`) · **Start fresh**
+- In an existing codebase, skim `README`, `package.json` / `requirements.txt`, config files and any schema files to learn the stack and data model. Don't ask what the code already answers.
 
-**Existing PRD found:** header `Next step`
+## Step 2: Ask a few questions
+If the idea isn't described yet, first ask in plain text: "What are you building, and for whom? A few sentences is enough."
 
-| Label | Description |
-|---|---|
-| Add a new feature | Describe it in plain words, and I'll spec it in product/features.md (usual for a built app) |
-| Update the PRD | Send changes, or I'll fill gaps such as evidence and open questions |
-| Health check | Score the PRD and list its top gaps |
-| Start fresh | Replace it with a new PRD |
+Then ask **one call** with only the questions the idea and code don't already answer:
 
-When the app is already built, put **Add a new feature** first and mark it (Recommended). When it isn't built yet, put **Update the PRD** first.
-
-**No PRD yet:** header `How to start`. Options: **Step by step (Recommended)**, meaning goal → audience → context → rules → PRD; and **PRD straight away**, meaning the PRD is written now and anything missing is asked in one go.
-
-**Model routing:** see `references/models.md` §1. That's four questions in one call, with the headers `Research`, `Build`, `Quick Qs` and `Mode`.
-
-## Step 0: Model routing (always first)
-
-Before anything else in a session, including the discovery-or-PRD question and before reading code:
-
-- **Claude Code, `.prd/config.json` has no `"models"` key:** ask the model questions from `references/models.md` §1 first (research model, build model, quick-question model, auto or suggest mode) in **one** message, save the answers, then continue.
-- **Claude Code, models already saved:** start your first reply with one line: `Models: research Opus · build Sonnet · quick Haiku (auto). Say "change models" to change.` (using the saved values). Then continue.
-- **Claude apps** (no model switching there): start with one line recommending the model for this session. For example: "Tip: pick Opus in the model menu for discovery and PRD drafting; Haiku is enough for quick questions later." Don't ask a question.
-
-If the user answers "default" or skips, use Opus / Sonnet / Haiku in auto mode.
-
-## Pick the mode
-
-| The user… | Mode | Read |
+| Header | Question | Options |
 |---|---|---|
-| has a fuzzy idea, says "start from scratch", or there's no `product/` folder and no PRD | **Discovery**, then **PRD** | `references/discovery.md` |
-| has a clear idea, or the discovery files exist | **PRD** | the workflow below and `references/prd-template.md` |
-| already has a built app or MVP and asks for something new in plain words | **Feature** | `references/features.md` |
-| says `/prd review`, or asks "is my PRD good / complete?" | **Health check** | `references/self-review.md` §1 |
-| says `/prd review-skill`, or asks to upgrade or improve this skill | **Skill review** | `references/self-review.md` §3 |
-| mentions servers, IPs, databases, domains, `.env`, keys or passwords | **Secrets guard**: always on, in every mode | `references/secrets-guard.md` |
-| says `/prd models` or "change models" | **Model routing** setup (also Step 0 of every session) | `references/models.md` |
+| `Built by` | Who will build this? | Solo + AI (Recommended) · A team (dev / QA / design) |
+| `Tech stack` | Which tech stack? | Recommend one (Recommended) · Use the existing code · I'll specify |
+| `MVP` | How big should v1 be? | Smallest useful version (Recommended) · Full feature set |
+| `Features` | Track new features later with `/feature`? | Yes, set it up (Recommended) · No |
 
-If it's unclear whether the user wants discovery or a direct PRD, ask once with the **No PRD yet** menu above.
+If the user says "just go", skip the questions and list your assumptions at the top of the PRD.
 
-## Secrets guard (always on)
+## Step 3: Write `PRD.md`
+- Path: `PRD.md` at the repo root, or `docs/PRD.md` if a `docs/` folder exists. Write it with your file tools. With no file tools, give the whole PRD as one Markdown document.
+- Use `references/prd-template.md`. For **solo + AI**, keep sections short and skip staffing and milestones. For **a team**, fill every section.
+- For a big PRD, write the outline first, then each section.
 
-Real credentials never appear in anything you write or say. The agent works with placeholders like `{{SERVER_IP}}` and `{{DB_HOST}}`, and the user's real values live in `.prd/vault.json` on their computer. `scripts/vault.py` (in this skill's directory) swaps the real values in when a command runs and masks them in the output. Read `references/secrets-guard.md` the first time anything credential-like comes up, and before any command that touches a server, database or `.env` file.
+### Quality rules
+1. **Objective**: one sentence about a user action, not a business number. "Let customers book a generator service in under a minute", not "grow revenue 10%".
+2. **Why**: real evidence with links. Never invent statistics. If there's none, write `[evidence needed: …]`.
+3. **Database schema**: tables, fields, types and relationships, with junction tables named.
+4. **Every feature**: step-by-step behaviour, loading and error states, and edge cases (permissions, network loss, timeouts, limits, empty states, mobile, accessibility).
+5. **Acceptance criteria** in Given / When / Then for the key flows.
+6. **Metrics**: baseline, target, time frame, plus one guardrail.
+7. **Analytics events** named `object_action`.
+8. **Mermaid diagrams**: a user-journey `flowchart` and an `erDiagram` at minimum.
+9. **MVP tight**, with "Out of scope / later" listed.
+10. **Tech stack**: if the user wants a recommendation, compare 2–3 options briefly and pick the simplest one that fits.
+11. **Deployment notes**: host, build command, output folder, and env var **names** only (never values).
+12. End with **Open Questions** and a **Changelog**.
 
-## Model routing (always on)
+Before replying, re-read the PRD once to check that features, schema, events and tasks agree with each other, and fix any mismatch.
 
-Use the right model for the job: **research and heavy work → Opus**, **building → Sonnet**, **quick questions → Haiku**, unless the user chose differently. Step 0 above runs at the start of every session; read `references/models.md` for the details. It covers asking the user once and saving the choice in `.prd/config.json`, classifying each request, handing work to the `prd-researcher`, `prd-builder` and `prd-quick` helpers on those models, and suggesting a model switch where a helper can't be used (including in Claude apps).
+## Step 4: Set up `/feature` (only if the user said yes)
+1. Create `features/README.md` (or `docs/features/README.md` if the PRD is in `docs/`):
+   ```markdown
+   # Features
+   Add a feature with `/feature <describe it in plain words>`.
 
-## PRD workflow
+   | Feature | File | Status | Added |
+   |---|---|---|---|
+   ```
+2. Install the project command by copying this plugin's feature skill into the project: create `.claude/skills/feature/SKILL.md` with the exact contents of `../feature/SKILL.md` (the `feature` skill folder next to this skill's folder). That makes `/feature` available in this project for everyone who opens it in Claude Code.
+3. Add one line to `CLAUDE.md` (create it if needed): `Product spec: PRD.md. New features: run /feature, which writes features/feature-{name}.md.`
 
-### Step 1: Read the context first
-- Read `product/*.md` if it exists: `goal.md`, `audience.md`, `context.md`, `instructions.md`. Never break a rule in `instructions.md`.
-- Look for an existing `PRD.md` or `docs/PRD.md`. If one exists, summarise it in a line or two and show the **Existing PRD found** menu above.
-- In an existing codebase, check `README`, `package.json`, `requirements.txt`, the framework config files and any database/schema files. Infer the real tech stack and data model; don't ask about things the code already answers.
-- With no codebase (a new idea, or a chat app without a project), skip the code checks.
+## Step 5: Reply
+Reply with:
+- The file path, plus a 5-line summary
+- **Assumptions** and **Open questions**
+- If `/feature` was set up: "Add features any time with `/feature <your idea>`. Each one becomes `features/feature-{name}.md`." (In a session that's already running, the user may need to restart Claude Code before `/feature` appears. Until then, `/prd-writer:feature` works.)
 
-### Step 2: Collect the inputs (ask only what's missing)
-You need these six inputs:
-1. **What we're building**: one paragraph, plus the look and feel (style, colours, fonts).
-2. **Users and roles**: for example visitor / employer / admin.
-3. **MVP scope**: what's in v1 and what waits until later.
-4. **Tech stack**: framework, back end/database, styling, hosting. Or "recommend one".
-5. **Features**: a bullet list.
-6. **Audience**: a solo builder working with an AI co-pilot, or a team (Dev / QA / Design). This sets the depth.
+Then ask (header `Next step`): **Start building (plan mode)** (Recommended) · **Revise the PRD** · **Done for now**.
 
-Ask all missing questions in **one go**, as selectable options with likely answers: up to 4 per call, and at most 2 calls. Combine related inputs when needed. If the user says "just go", proceed and list your assumptions at the top of your reply.
-
-### Step 3: Write the PRD to the file
-- Default path: `PRD.md` at the repo root, or `docs/PRD.md` if a `docs/` folder already exists.
-- **Write it with your file tools.** Don't only print it in chat. With no file tools (for example a chat app), deliver the whole PRD as one Markdown document the user can save as `PRD.md`.
-- Use `references/prd-template.md`. For a **solo + AI** build, skip team milestones and staffing, and don't write it like a corporate document. For a **team** build, keep every section in full detail.
-- For a big PRD, write the outline first, then fill each section.
-
-### Step 4: Health check and review loop
-Run the health check in `references/self-review.md` §1 on what you wrote, and fix anything about secrets or consistency straight away. Then reply with:
-- The file path
-- A 5-line summary
-- The health score and the top 3 gaps
-- **Assumptions** you made
-- **Open questions** for the user
-
-Ask the user to send all their revision notes **in one batch**. Apply them, add a Changelog row, and confirm which sections changed. If the user asks what something means (for example a junction table), explain it simply, then offer to refine the PRD.
-
-### Step 5: Hand-off to building
-Offer to:
-- Add to `CLAUDE.md`: `Product spec: see PRD.md (source of truth for features and the data model). Rules: product/instructions.md. New feature requests go in product/features.md.`
-- Start building in **plan mode** from task 1 of the Task Breakdown.
-- For an MVP without a back end, use **mock data shaped exactly like the database schema**, so connecting the real database later is easy.
-- After the build, handle new requests in **Feature** mode.
-
-## Quality rules (always follow)
-
-1. **The objective is one sentence about a user action**, not a business result.
-   - Weak: "Increase revenue by 10%."
-   - Good: "Let users reorder a past order in one tap, so repeat ordering takes seconds."
-2. **The "Why" needs real evidence**: user feedback, data, competitor examples or studies, with links. **Never invent statistics or studies.** If there's no evidence, write `[evidence needed: …]`.
-3. **Always include the database schema**: tables, fields, types and relationships, with junction tables named for many-to-many relationships.
-4. **Functional requirements list every step and click**, including timings, loading states and **edge cases**: network loss and reconnecting, permissions, timeouts and failures (and what the user sees), limits, empty states, mobile vs desktop, accessibility.
-5. **Acceptance criteria** in Given / When / Then format for the key flows.
-6. **Metrics are ones this feature directly moves**, each with a baseline, target and time frame, plus guardrail metrics.
-7. **Analytics events** use `object_action` snake_case names with properties, one per step of the user journey.
-8. **Mermaid diagrams**: at least a user-journey `flowchart` and an `erDiagram`. Add a `sequenceDiagram` or architecture diagram when there's a back end.
-9. **Keep the MVP tight**, and list "Out of scope / later" explicitly.
-10. **The tech stack is a preference.** If none is chosen, recommend one with a short comparison of 2–3 options. Prefer the simplest option that meets the needs.
-11. **Deployment notes**: host, build command, output directory, base directory, and env var **names** only. Write servers and endpoints as `{{PLACEHOLDERS}}`.
-12. **End with Open Questions and a Changelog.**
-
-## Improving this skill
-
-While you work, note where this skill's instructions fell short, and log it to `.prd/skill-feedback.md` as described in `references/self-review.md` §2. At the end of a session, list any **Skill improvement ideas**. Never edit the skill's own files without the user's approval.
-
-## Prompting notes for yourself
-- Be explicit about file actions: create, update or replace a section. Confirm what changed.
-- Plan thoroughly up front (schema, scaffolding, diagrams, tasks), so the coding phase doesn't have to make those decisions again.
-- Keep every doc current as decisions change. They're living documents.
+When the user sends revisions, apply them all in one go, add a Changelog row, and say which sections changed.
