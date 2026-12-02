@@ -1,34 +1,78 @@
-# PRD Writer — a Claude skill
+# PRD Writer: a Claude skill
 
-Turn an app or feature idea into a complete, **build-ready `PRD.md`** before you write any code.
+Plan an app or feature properly **before** you build it, and keep your credentials out of the AI's hands while you do.
 
-The PRD it produces is meant to be the single source of truth for the project: good enough that a team, or an AI coding agent, can build from it without anyone explaining it.
+PRD Writer takes you from a vague idea to build-ready product docs, step by step. It turns plain-language feature requests into proper specs after launch, checks its own work, and suggests improvements to itself. Its **secrets guard** means the AI only ever sees placeholders like `{{SERVER_IP}}`, never your real server IPs, database endpoints or `.env` values.
 
-## What you get
+## What it does
 
-- A **16-section PRD** written straight to `PRD.md` (or `docs/PRD.md`)
-- A one-sentence **objective** about a user action, not a vague business goal
-- An evidence-backed **"Why"**. It never invents statistics; gaps are marked `[evidence needed: …]`
-- A **database schema** with tables, fields, types, relationships and junction tables, so the front end and back end match
-- **Functional requirements** covering every click, loading state and edge case (network loss, permissions, timeouts, limits, empty states, mobile, accessibility)
-- **Acceptance criteria** in Given / When / Then format
-- **Mermaid diagrams**: user-journey flowchart, ER diagram, plus a sequence or architecture diagram when there's a back end
-- **Success metrics** with baseline, target, time frame and guardrails
-- **Analytics events** in `object_action` naming
-- **Deployment notes** and an ordered **task breakdown** to start building from
-- Adjustable depth: a lean version for **solo + AI** builders, a full version for **teams**
+| Mode | You say | You get |
+|---|---|---|
+| **Discovery** | "I want to build something for my generator business… not sure exactly" | Guided questions, one step at a time, producing `product/vague-goal.md`, `goal.md`, `audience.md`, `context.md` and `instructions.md` (including what the agent must **never** do) |
+| **PRD** | `/prd a booking app for a yoga studio` | A complete 17-section `PRD.md`: schema, flows, edge cases, acceptance criteria, metrics, analytics, Mermaid diagrams, deployment notes, task breakdown |
+| **Feature** | "customers should be able to pay later" (after the app is built) | A structured entry in `product/features.md` (your words kept verbatim, then user story, flow, edge cases, acceptance criteria, schema changes) with the PRD updated to match |
+| **Health check** | `/prd review` | A 15-point score of your PRD, the top 3 gaps and an offer to fix them |
+| **Skill review** | `/prd review-skill` | The skill audits itself against what went wrong in past sessions and proposes exact edits to its own instructions |
+| **Secrets guard** | Always on | Credentials are blocked, stored locally and replaced with placeholders. Details below. |
 
-## How it works
+## Secrets guard
 
-1. **Reads your context first.** It looks for an existing PRD and your codebase (README, `package.json`, schema files), so it doesn't ask what the code already answers.
-2. **Asks only what's missing.** It asks at most 5 questions, all in one message. Say "just go" and it proceeds, listing its assumptions.
-3. **Writes the file.** It writes `PRD.md` using the template, not just a chat reply.
-4. **Review loop.** It gives you a summary, its assumptions and open questions, then applies all your revision notes in one batch.
-5. **Hand-off.** It offers to link the PRD from `CLAUDE.md` and start building from task 1 in plan mode.
+You type a message with a real credential:
+
+```
+deploy the app to 78.23.42.3 and connect to postgres://admin:S3cret@mydb.xyz.rds.amazonaws.com/app
+```
+
+In Claude Code with the plugin installed, the message is **stopped before Claude sees it**:
+
+```
+Secrets guard: your message was NOT sent to Claude because it contains credentials.
+They are now saved only on this computer, in .prd/vault.json:
+  - database url -> {{DATABASE_URL}}
+  - server ip -> {{SERVER_IP}}
+Send your message again using the placeholders above…
+```
+
+You resend it with `{{SERVER_IP}}` and `{{DATABASE_URL}}`. From then on:
+
+- **Claude works with the placeholders only.** It runs commands through `vault.py run`, which swaps the real values in on your machine and masks them in the output, so Claude sees `connected to {{SERVER_IP}}`.
+- **Config files** are written from templates (`.env.template` → `.env`) without the values ever passing through Claude.
+- **To see your docs with real values**, run `python3 .prd/vault.py reveal PRD.md` yourself. It writes `PRD.revealed.md`, which is git-ignored and blocked from Claude.
+- **Claude can't read secret files**: `.env`, `.prd/vault.json`, `*.revealed.*`, keys and `.pem` files are blocked by a hook. `.env.example` and `.env.template` stay readable.
+
+What it detects: public IPv4 addresses, connection strings with passwords, managed database hosts (AWS RDS, Azure, MongoDB Atlas, Supabase, Neon, PlanetScale, Upstash and others), `KEY=value` lines with secret-like names, API tokens (OpenAI, Anthropic, AWS, GitHub, GitLab, Slack, Google, Stripe, JWTs), private keys, and any value already stored in your vault.
+
+### Vault commands
+
+Run these in your own terminal, inside your project:
+
+```bash
+python3 .prd/vault.py set DB_HOST          # store a secret (typed hidden)
+python3 .prd/vault.py list                 # names only, never values
+python3 .prd/vault.py import .env          # move an existing .env into the vault → .env.template
+python3 .prd/vault.py reveal PRD.md        # PRD.revealed.md with real values, for your eyes
+python3 .prd/vault.py remove DB_HOST
+```
+
+Claude uses `run`, `render`, `import`, `mask` and `scan`. Each of these prints placeholders, never values.
+
+### Where the protection applies
+
+| Where you use it | Protection |
+|---|---|
+| **Claude Code + this plugin** | Full gatekeeping. Hooks block secrets in your messages before Claude sees them, and block Claude from reading secret files. |
+| Claude Code, skill folder only (no plugin) | No automatic blocking. Claude follows the placeholder rules and can use the vault, but store secrets with `vault.py set` *before* mentioning them. |
+| Claude apps (claude.ai, desktop, mobile) | Rules only. Anything you type in chat has already reached the model. The skill won't repeat or write down your secrets and will ask you to rotate anything sensitive, but it can't un-see it. Don't paste credentials there. |
+
+Escape hatches: start a message with `#guard-off` to send it unchecked; list safe values in `.prd/guard-allow.txt`; set `"guard": false` in `.prd/config.json` to turn the guard off for a project.
+
+> The guard is a strong safety net, not a sandbox. A determined command could still print a secret in a way the masking doesn't catch, and blocked messages can still appear in Claude Code's local transcript files on your machine. Keep production credentials rotated and least-privilege.
+
+**Requirements:** `python3` on your PATH (preinstalled on most macOS and Linux machines). On Windows, make sure `python3` runs from your terminal.
 
 ## Install
 
-### Claude Code (plugin)
+### Claude Code (plugin, recommended: includes the secrets guard hooks)
 
 ```bash
 claude plugin marketplace add loverobusta/prd-skill
@@ -42,11 +86,11 @@ Or inside a Claude Code session:
 /plugin install prd-writer@loverobusta-prd
 ```
 
-Then start a session and ask Claude to plan or spec an app or feature, or run `/prd-writer:prd` followed by your idea.
+Start a new session, then run `/prd-writer:prd` with your idea, or just ask Claude to plan or spec something. To update later, run `claude plugin marketplace update loverobusta-prd` then `claude plugin update prd-writer@loverobusta-prd`.
 
-### Claude Code (skill only, no plugin)
+### Claude Code (skill only, no hooks)
 
-Copy the `skills/prd` folder into `~/.claude/skills/` (for all projects) or `.claude/skills/` (for one project). Then run `/prd`.
+Copy the `skills/prd` folder into `~/.claude/skills/` (all projects) or `.claude/skills/` (one project). Then run `/prd`.
 
 ### Claude apps (claude.ai / desktop)
 
@@ -54,23 +98,42 @@ Copy the `skills/prd` folder into `~/.claude/skills/` (for all projects) or `.cl
 2. In Claude's settings, open **Skills** and upload the zip.
 3. Ask Claude to plan, spec or scope an app or feature.
 
-## Example
+## Example session
 
 ```
-/prd A booking app for a small yoga studio: members see the weekly
-timetable, book or cancel a class, and get a reminder an hour before.
-Solo build with an AI co-pilot. Recommend a stack.
+you:     /prd I want customers of my generator business to book servicing online
+claude:  Step by step (goal → audience → context → rules → PRD), or the PRD straight away?
+you:     step by step
+claude:  [Step 0] Tell me the idea in your own words…
+         … writes product/vague-goal.md, goal.md, audience.md, context.md, instructions.md
+         … writes PRD.md and runs a health check: 14/15 ✅, top gaps: …
+(later, after building)
+you:     I want to get a WhatsApp message when a booking is cancelled
+claude:  Adds F-004 to product/features.md, updates the PRD schema and events, asks 2 questions
 ```
 
 ## Repository layout
 
 ```
 .claude-plugin/
-  plugin.json         # plugin manifest
-  marketplace.json    # lets this repo be added as a marketplace
-skills/prd/SKILL.md   # the skill itself
-dist/prd.zip          # upload-ready package for Claude apps
+  plugin.json              plugin manifest
+  marketplace.json         lets this repo be added as a marketplace
+hooks/hooks.json           secrets guard hooks (UserPromptSubmit, PreToolUse)
+skills/prd/
+  SKILL.md                 entry point: mode router, PRD workflow, quality rules
+  references/
+    discovery.md           step-by-step goal / audience / context / instructions
+    prd-template.md        the 17-section PRD template
+    features.md            plain-language feature requests → features.md
+    self-review.md         PRD health check, skill retrospective, review-skill
+    secrets-guard.md       placeholder rules and vault usage
+  scripts/vault.py         vault, masking and hook logic (Python 3, no dependencies)
+dist/prd.zip               upload-ready package for Claude apps
 ```
+
+## Contributing
+
+Ideas and bug reports are welcome in [Issues](https://github.com/loverobusta/prd-skill/issues). Running `/prd review-skill` in your own project produces a ready-made issue text.
 
 ## License
 

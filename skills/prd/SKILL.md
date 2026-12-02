@@ -1,22 +1,40 @@
 ---
 name: "prd"
-description: "Write or update a Product Requirements Document (PRD.md) for an app or feature before building. Use when the user runs /prd, asks for a PRD, product spec or requirements doc, or asks to plan, spec or scope an app or feature."
+description: "Plan an app or feature before building: step-by-step discovery docs (goal, audience, context, do/don't rules), a build-ready PRD.md, plain-language feature requests turned into features.md, and a secrets guard that keeps real IPs, DB endpoints and .env values hidden behind placeholders. Use when the user runs /prd, asks for a PRD, product spec, requirements doc or feature spec, wants to plan, scope or spec an app or feature, or asks to review or improve this skill."
 ---
 
 # PRD Writer
 
-Turn an app or feature idea into a complete, build-ready `PRD.md`. The PRD must be good enough that a team, or an AI coding agent, can build from it without anyone explaining it. It is the single source of truth for the project.
+Turn an idea into product docs that a team, or an AI coding agent, can build from without anyone explaining them. The docs are the single source of truth for the project.
 
-If the user typed a description after the command (`/prd`, or `/prd-writer:prd` when installed as a plugin) or described the idea in their message, start from it.
+If the user typed something after the command (`/prd`, or `/prd-writer:prd` as a plugin) or described the idea in their message, start from it.
 
-## Workflow
+## Pick the mode
 
-### Step 1 — Read the context first
+| The user… | Mode | Read |
+|---|---|---|
+| has a fuzzy idea, says "start from scratch", or there's no `product/` folder and no PRD | **Discovery**, then **PRD** | `references/discovery.md` |
+| has a clear idea, or the discovery files exist | **PRD** | the workflow below and `references/prd-template.md` |
+| already has a built app or MVP and asks for something new in plain words | **Feature** | `references/features.md` |
+| says `/prd review`, or asks "is my PRD good / complete?" | **Health check** | `references/self-review.md` §1 |
+| says `/prd review-skill`, or asks to upgrade or improve this skill | **Skill review** | `references/self-review.md` §3 |
+| mentions servers, IPs, databases, domains, `.env`, keys or passwords | **Secrets guard**: always on, in every mode | `references/secrets-guard.md` |
+
+If it's unclear whether the user wants discovery or a direct PRD, ask once: "Do you want to go step by step (goal → audience → context → rules → PRD), or should I write the PRD straight away?"
+
+## Secrets guard (always on)
+
+Real credentials never appear in anything you write or say. The agent works with placeholders like `{{SERVER_IP}}` and `{{DB_HOST}}`, and the user's real values live in `.prd/vault.json` on their computer. `scripts/vault.py` (in this skill's directory) swaps the real values in when a command runs and masks them in the output. Read `references/secrets-guard.md` the first time anything credential-like comes up, and before any command that touches a server, database or `.env` file.
+
+## PRD workflow
+
+### Step 1: Read the context first
+- Read `product/*.md` if it exists: `goal.md`, `audience.md`, `context.md`, `instructions.md`. Never break a rule in `instructions.md`.
 - Look for an existing `PRD.md` or `docs/PRD.md`. If one exists, ask whether to **update** it or **start fresh**.
-- If you're in an existing codebase, check `README`, `package.json`, `requirements.txt`, the framework config files and any database/schema files. Infer the real tech stack and data model from them; don't ask about things the code already answers.
-- If there's no codebase yet (a new idea, or you're in a chat app without a project), skip this step.
+- In an existing codebase, check `README`, `package.json`, `requirements.txt`, the framework config files and any database/schema files. Infer the real tech stack and data model; don't ask about things the code already answers.
+- With no codebase (a new idea, or a chat app without a project), skip the code checks.
 
-### Step 2 — Collect the inputs (ask only what's missing)
+### Step 2: Collect the inputs (ask only what's missing)
 You need these six inputs:
 1. **What we're building**: one paragraph, plus the look and feel (style, colours, fonts).
 2. **Users and roles**: for example visitor / employer / admin.
@@ -25,118 +43,53 @@ You need these six inputs:
 5. **Features**: a bullet list.
 6. **Audience**: a solo builder working with an AI co-pilot, or a team (Dev / QA / Design). This sets the depth.
 
-Ask all missing questions in **one message, 5 questions at most** (combine related inputs into one question when needed). If the user says "just go", proceed and list your assumptions at the top of your reply.
+Ask all missing questions in **one message, 5 questions at most** (combine related inputs when needed). If the user says "just go", proceed and list your assumptions at the top of your reply.
 
-### Step 3 — Write the PRD to the file
+### Step 3: Write the PRD to the file
 - Default path: `PRD.md` at the repo root, or `docs/PRD.md` if a `docs/` folder already exists.
-- **Write it to the file with your file tools.** Don't only print it in chat.
-- If you have no file tools (for example in a chat app), deliver the whole PRD as a single Markdown document the user can download or copy as `PRD.md`, then follow the same review loop.
-- Use the section template below. For a **solo + AI** build, skip team milestones, staffing and hiring plans; don't write it like a formal corporate document. For a **team** build, keep every section, with full detail.
+- **Write it with your file tools.** Don't only print it in chat. With no file tools (for example a chat app), deliver the whole PRD as one Markdown document the user can save as `PRD.md`.
+- Use `references/prd-template.md`. For a **solo + AI** build, skip team milestones and staffing, and don't write it like a corporate document. For a **team** build, keep every section in full detail.
 - For a big PRD, write the outline first, then fill each section.
 
-### Step 4 — Review loop
-Reply with:
+### Step 4: Health check and review loop
+Run the health check in `references/self-review.md` §1 on what you wrote, and fix anything about secrets or consistency straight away. Then reply with:
 - The file path
 - A 5-line summary
+- The health score and the top 3 gaps
 - **Assumptions** you made
 - **Open questions** for the user
 
-Then ask the user to send all their revision notes **in one batch**. Apply them to the file and confirm which sections changed. If the user asks what something in the PRD means (for example a junction table), explain it simply, then offer to refine the PRD.
+Ask the user to send all their revision notes **in one batch**. Apply them, add a Changelog row, and confirm which sections changed. If the user asks what something means (for example a junction table), explain it simply, then offer to refine the PRD.
 
-### Step 5 — Hand-off to building
+### Step 5: Hand-off to building
 Offer to:
-- Add one line to `CLAUDE.md`: `Product spec: see PRD.md. Follow it as the source of truth for features and the data model.`
+- Add to `CLAUDE.md`: `Product spec: see PRD.md (source of truth for features and the data model). Rules: product/instructions.md. New feature requests go in product/features.md.`
 - Start building in **plan mode** from task 1 of the Task Breakdown.
 - For an MVP without a back end, use **mock data shaped exactly like the database schema**, so connecting the real database later is easy.
+- After the build, handle new requests in **Feature** mode.
 
 ## Quality rules (always follow)
 
 1. **The objective is one sentence about a user action**, not a business result.
    - Weak: "Increase revenue by 10%."
    - Good: "Let users reorder a past order in one tap, so repeat ordering takes seconds."
-   - Revenue is a by-product of the user action.
-2. **The "Why" needs real evidence.** Use user feedback, data, competitor examples or studies, with links. **Never invent statistics or studies.** If no evidence is available, write `[evidence needed: …]`.
-3. **Always include the database schema**: tables, fields, types, relationships. Name junction tables for many-to-many relationships. Without a schema, the AI guesses the front end and the back end won't match.
-4. **Functional requirements list every step and click**, including timings, loading states, and **edge cases**:
-   - Network loss or reconnecting
-   - Permissions (who is allowed to do this)
-   - Timeouts and failures, and what the user sees
-   - Limits (sizes, counts)
-   - Empty states
-   - Mobile vs desktop
-   - Accessibility
-5. **Add acceptance criteria** in Given / When / Then format for the key flows.
-6. **Metrics are ones this feature directly moves.** Don't use revenue unless it's a revenue feature. For each metric, give the baseline, the target and the time frame. Add guardrail metrics (things that must not get worse).
+2. **The "Why" needs real evidence**: user feedback, data, competitor examples or studies, with links. **Never invent statistics or studies.** If there's no evidence, write `[evidence needed: …]`.
+3. **Always include the database schema**: tables, fields, types and relationships, with junction tables named for many-to-many relationships.
+4. **Functional requirements list every step and click**, including timings, loading states and **edge cases**: network loss and reconnecting, permissions, timeouts and failures (and what the user sees), limits, empty states, mobile vs desktop, accessibility.
+5. **Acceptance criteria** in Given / When / Then format for the key flows.
+6. **Metrics are ones this feature directly moves**, each with a baseline, target and time frame, plus guardrail metrics.
 7. **Analytics events** use `object_action` snake_case names with properties, one per step of the user journey.
-8. **Mermaid diagrams**: at least the main user journey (`flowchart`) and the data model (`erDiagram`). Add a `sequenceDiagram` or architecture diagram when there's a back end.
-9. **Keep the MVP tight**: only the public-facing core first. List "Out of scope / later" explicitly.
-10. **The tech stack is a preference.** If the user hasn't chosen one, recommend one with a short comparison of 2–3 options and why. Prefer the simplest option that meets the needs (for example, React + Vite for a simple single-page app; a server-rendered/SSG framework when SEO matters).
-11. **Write deployment notes**: host, build command, publish/output directory, base directory (if the app isn't at the repo root), and the environment variables needed (names only, never secret values).
-12. **End with Open Questions** for anything unresolved, so the team (or the user) can answer them before building.
+8. **Mermaid diagrams**: at least a user-journey `flowchart` and an `erDiagram`. Add a `sequenceDiagram` or architecture diagram when there's a back end.
+9. **Keep the MVP tight**, and list "Out of scope / later" explicitly.
+10. **The tech stack is a preference.** If none is chosen, recommend one with a short comparison of 2–3 options. Prefer the simplest option that meets the needs.
+11. **Deployment notes**: host, build command, output directory, base directory, and env var **names** only. Write servers and endpoints as `{{PLACEHOLDERS}}`.
+12. **End with Open Questions and a Changelog.**
 
-## PRD template
+## Improving this skill
 
-```markdown
-# PRD: <Product / Feature name>
-_Last updated: <date> · Status: Draft_
-
-## 1. Objective
-One sentence: build <feature> for <user> so they can <action>, leading to <user outcome>.
-
-## 2. Why (problem & evidence)
-- The problem today, who feels it, and the evidence (with links)
-- Value to the user; value to the business (as a by-product)
-
-## 3. Users & Roles
-| Role | Can do | In MVP? |
-Personas / ICP (short). User stories: "As a <role>, I want <action> so that <benefit>."
-
-## 4. MVP Scope
-**In v1:** …
-**Out of scope / later:** …
-
-## 5. High-Level Solution
-3–6 big steps of the main flow, plus the Mermaid user-journey flowchart.
-
-## 6. Features & Functional Requirements
-For each feature:
-- Step-by-step behaviour (every click, state, timing)
-- Edge cases & error states
-- Acceptance criteria (Given / When / Then)
-
-## 7. Design & UX
-Visual style (colours, fonts, tone), key screens, links to mock-ups if any.
-
-## 8. Tech Stack
-| Layer | Choice | Why |
-framework · back end/DB · auth · styling · hosting
-
-## 9. Data Model / Database Schema
-Tables, fields, types, relationships (incl. junction tables), plus a Mermaid erDiagram.
-
-## 10. Architecture & Data Flow
-Mermaid diagram(s): how front end, back end and third-party services connect.
-
-## 11. Non-Functional Requirements
-Performance / page speed, security & privacy, accessibility, SEO (sitemap, robots, meta, schema markup) if relevant.
-
-## 12. Analytics Events
-| Event | Fired when | Properties |
-
-## 13. Success Metrics
-| Metric | Type (primary / secondary / guardrail) | Baseline | Target | Time frame |
-
-## 14. Integrations & Deployment
-Third-party services, host, build command, output dir, base dir, env var names, backups.
-
-## 15. Task Breakdown
-Ordered, small build steps (each one testable), starting with the MVP.
-
-## 16. Open Questions
-| Question | Asked by | Answer | Status |
-```
+While you work, note where this skill's instructions fell short, and log it to `.prd/skill-feedback.md` as described in `references/self-review.md` §2. At the end of a session, list any **Skill improvement ideas**. Never edit the skill's own files without the user's approval.
 
 ## Prompting notes for yourself
-- Be explicit about file actions: create, update or replace a section in `PRD.md`. Confirm what changed.
+- Be explicit about file actions: create, update or replace a section. Confirm what changed.
 - Plan thoroughly up front (schema, scaffolding, diagrams, tasks), so the coding phase doesn't have to make those decisions again.
-- Keep the PRD updated as decisions change. It's a living document.
+- Keep every doc current as decisions change. They're living documents.

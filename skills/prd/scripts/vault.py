@@ -1,0 +1,636 @@
+#!/usr/bin/env python3
+"""PRD Writer secrets vault and gatekeeper.
+
+Keeps real credentials (server IPs, DB endpoints, .env values, API keys) in a
+local file that the AI agent never reads. The agent only ever sees
+placeholders such as {{SERVER_IP}}; this script swaps the real values in when a
+command runs and masks them again in anything printed back.
+
+User commands (run these in your own terminal):
+  python3 .prd/vault.py init                   set up .prd/ in this project
+  python3 .prd/vault.py set NAME               store a secret (typed hidden)
+  python3 .prd/vault.py list                   show stored names (never values)
+  python3 .prd/vault.py remove NAME            delete a secret
+  python3 .prd/vault.py reveal FILE            write FILE with real values to
+                                               FILE.revealed.<ext> for you to open
+
+Agent-safe commands (output never contains real values):
+  python3 .prd/vault.py run -- "<command using {{NAME}} or $NAME>"
+  python3 .prd/vault.py render TEMPLATE OUT    fill {{NAME}} placeholders into OUT
+  python3 .prd/vault.py import FILE            move a dotenv file's values into the
+                                               vault and write FILE.template
+  python3 .prd/vault.py mask FILE              replace leaked real values in FILE
+                                               with placeholders
+  python3 .prd/vault.py scan FILE              report secrets found in FILE (names only)
+
+Hook entry points (used by the Claude Code plugin):
+  vault.py hook-prompt    UserPromptSubmit gatekeeper
+  vault.py hook-tool      PreToolUse gatekeeper
+"""
+import fnmatch
+import getpass
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+VAULT_DIR = ".prd"
+VAULT_FILE = "vault.json"
+CONFIG_FILE = "config.json"
+ALLOW_FILE = "guard-allow.txt"
+BYPASS_TAG = "#guard-off"
+PLACEHOLDER_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
+NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+# ---------------------------------------------------------------- locations
+
+
+def project_root(start=None):
+    env_root = os.environ.get("CLAUDE_PROJECT_DIR")
+    if env_root and os.path.isdir(env_root):
+        return env_root
+    cur = os.path.abspath(start or os.getcwd())
+    while True:
+        if os.path.isdir(os.path.join(cur, VAULT_DIR)):
+            return cur
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return os.path.abspath(start or os.getcwd())
+        cur = parent
+
+
+def vault_dir(root):
+    return os.path.join(root, VAULT_DIR)
+
+
+def ensure_vault_dir(root):
+    d = vault_dir(root)
+    os.makedirs(d, exist_ok=True)
+    gi = os.path.join(d, ".gitignore")
+    if not os.path.exists(gi):
+        with open(gi, "w") as f:
+            f.write("# Never commit real secrets\nvault.json\n")
+    script = os.path.join(d, "vault.py")
+    if not os.path.exists(script) and os.path.abspath(script) != os.path.abspath(__file__):
+        try:
+            shutil.copyfile(os.path.abspath(__file__), script)
+            os.chmod(script, 0o755)
+        except OSError:
+            pass
+    cfg = os.path.join(d, CONFIG_FILE)
+    if not os.path.exists(cfg):
+        with open(cfg, "w") as f:
+            json.dump({"guard": True}, f, indent=2)
+    root_gi = os.path.join(root, ".gitignore")
+    wanted = [".prd/vault.json", "*.revealed.*", ".env", ".env.*", "!.env.example", "!.env.template"]
+    existing = ""
+    if os.path.exists(root_gi):
+        with open(root_gi) as f:
+            existing = f.read()
+    missing = [w for w in wanted if w not in existing.splitlines()]
+    if missing:
+        with open(root_gi, "a") as f:
+            if existing and not existing.endswith("\n"):
+                f.write("\n")
+            f.write("# PRD Writer secrets guard\n" + "\n".join(missing) + "\n")
+    return d
+
+
+def load_vault(root):
+    p = os.path.join(vault_dir(root), VAULT_FILE)
+    if not os.path.exists(p):
+        return {}
+    try:
+        with open(p) as f:
+            data = json.load(f)
+        return {k: str(v) for k, v in data.items() if NAME_RE.match(k)}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_vault(root, data):
+    d = ensure_vault_dir(root)
+    p = os.path.join(d, VAULT_FILE)
+    tmp = p + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=2, sort_keys=True)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, p)
+
+
+def load_config(root):
+    p = os.path.join(vault_dir(root), CONFIG_FILE)
+    try:
+        with open(p) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def load_allowlist(root):
+    p = os.path.join(vault_dir(root), ALLOW_FILE)
+    try:
+        with open(p) as f:
+            return {line.strip() for line in f if line.strip() and not line.startswith("#")}
+    except OSError:
+        return set()
+
+
+# ---------------------------------------------------------------- masking
+
+
+def substitute(text, vault, quote=False):
+    missing = []
+
+    def repl(m):
+        name = m.group(1)
+        if name not in vault:
+            missing.append(name)
+            return m.group(0)
+        return shlex.quote(vault[name]) if quote else vault[name]
+
+    return PLACEHOLDER_RE.sub(repl, text), missing
+
+
+def mask(text, vault):
+    # Longest values first so a value inside another is not half-masked.
+    for name, value in sorted(vault.items(), key=lambda kv: -len(kv[1])):
+        if len(value) >= 4:
+            text = text.replace(value, "{{%s}}" % name)
+    return text
+
+
+# ---------------------------------------------------------------- detection
+
+PRIVATE_IP = re.compile(
+    r"^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|255\.)"
+)
+IPV4 = re.compile(r"(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(?::\d{2,5})?(?![\w.]*\d)")
+CRED_URI = re.compile(r"\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/@'\"]+:[^\s@'\"]+@[^\s'\"<>]+")
+DB_HOST = re.compile(
+    r"\b[\w-]+(?:\.[\w-]+)*\.(?:rds\.amazonaws\.com|cache\.amazonaws\.com|"
+    r"database\.windows\.net|documents\.azure\.com|mongodb\.net|supabase\.co|"
+    r"pooler\.supabase\.com|neon\.tech|psdb\.cloud|upstash\.io|redis-cloud\.com|"
+    r"redislabs\.com|aivencloud\.com|cockroachlabs\.cloud|db\.ondigitalocean\.com|"
+    r"elephantsql\.com|firebaseio\.com)\b"
+)
+TOKENS = [
+    ("AWS_ACCESS_KEY", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("ANTHROPIC_API_KEY", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),
+    ("OPENAI_API_KEY", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}")),
+    ("GITHUB_TOKEN", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}")),
+    ("GITLAB_TOKEN", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
+    ("SLACK_TOKEN", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
+    ("GOOGLE_API_KEY", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("STRIPE_KEY", re.compile(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}")),
+    ("JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
+    ("PRIVATE_KEY", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----")),
+]
+SECRET_KEY_NAMES = re.compile(
+    r"(PASS|PASSWORD|PASSWD|PWD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY|ACCESS_KEY|CREDENTIAL|"
+    r"DSN|DATABASE_URL|DB_URL|CONNECTION_STRING|DB_HOST|DB_USER|HOST|SERVER_IP|IP_ADDRESS|ENDPOINT)",
+    re.I,
+)
+KV_LINE = re.compile(r"(?m)^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*[=:]\s*(.+?)\s*$")
+KV_INLINE = re.compile(r"(?:^|(?<=[\s,;(]))([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s,;)]+)")
+HARMLESS_VALUES = {"", "true", "false", "null", "none", "localhost", "127.0.0.1", "0.0.0.0",
+                   "changeme", "xxx", "your_value_here", "example"}
+
+
+PLAIN_WORDS = {"development", "production", "staging", "test", "debug", "info", "warn", "error",
+               "dev", "prod", "yes", "no", "on", "off", "utf8", "utf-8", "http", "https"}
+
+
+def _clean_value(v):
+    v = v.strip().strip(",;")
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"`":
+        v = v[1:-1]
+    return v
+
+
+def _is_placeholder(v):
+    return bool(PLACEHOLDER_RE.fullmatch(v) or re.fullmatch(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?", v)
+                or re.fullmatch(r"<[^>]+>", v) or re.fullmatch(r"x+|\*+", v, re.I))
+
+
+def _is_plain_setting(v):
+    """Non-secret config values (ports, flags, modes) stay in the template as-is."""
+    return (v.lower() in HARMLESS_VALUES or v.lower() in PLAIN_WORDS
+            or bool(re.fullmatch(r"\d{1,5}", v)))
+
+
+def detect(text, vault=None, allow=frozenset()):
+    """Return a list of (suggested_name, value) for secrets found in text."""
+    found = []
+    seen = set()
+
+    def add(name, value):
+        value = _clean_value(value)
+        if (not value or value in seen or value.lower() in HARMLESS_VALUES
+                or value in allow or _is_placeholder(value)):
+            return
+        seen.add(value)
+        found.append((name, value))
+
+    for name, value in (vault or {}).items():
+        if len(value) >= 4 and value in text:
+            add(name, value)
+    for m in TOKENS[-1:][0][1].finditer(text):  # private keys first: they contain other matches
+        add("PRIVATE_KEY", m.group(0))
+    for m in CRED_URI.finditer(text):
+        uri = m.group(0)
+        scheme = uri.split("://", 1)[0].lower()
+        add("DATABASE_URL" if scheme.startswith(("postgres", "mysql", "mongodb", "redis", "mssql", "sqlserver", "amqp")) else "SECRET_URL", uri)
+    for rx in (KV_LINE, KV_INLINE):
+        for m in rx.finditer(text):
+            key, value = m.group(1), m.group(2)
+            if SECRET_KEY_NAMES.search(key):
+                add(key.upper(), value)
+    for name, rx in TOKENS[:-1]:
+        for m in rx.finditer(text):
+            add(name, m.group(0))
+    for m in DB_HOST.finditer(text):
+        add("DB_HOST", m.group(0))
+    for m in IPV4.finditer(text):
+        ip = m.group(1)
+        if not PRIVATE_IP.match(ip):
+            add("SERVER_IP", ip)
+    # Drop values already covered by a longer finding (an IP inside a URL, etc.).
+    return [(n, v) for n, v in found if not any(v != o and v in o for _, o in found)]
+
+
+def store_findings(root, findings):
+    """Save findings in the vault, reusing names for known values. Returns [(name, is_new)]."""
+    vault = load_vault(root)
+    by_value = {v: k for k, v in vault.items()}
+    out = []
+    for name, value in findings:
+        if value in by_value:
+            out.append((by_value[value], False))
+            continue
+        base = re.sub(r"[^A-Z0-9_]", "_", name.upper()) or "SECRET"
+        if not base[0].isalpha():
+            base = "S_" + base
+        final, i = base, 2
+        while final in vault:
+            final = "%s_%d" % (base, i)
+            i += 1
+        vault[final] = value
+        by_value[value] = final
+        out.append((final, True))
+    save_vault(root, vault)
+    return out
+
+
+# ---------------------------------------------------------------- protected files
+
+SAFE_ENV_SUFFIXES = (".example", ".sample", ".template", ".dist", ".defaults")
+
+
+def is_protected_path(path):
+    base = os.path.basename(path.rstrip("/"))
+    norm = path.replace("\\", "/")
+    if norm.endswith("/" + VAULT_DIR + "/" + VAULT_FILE) or norm == VAULT_DIR + "/" + VAULT_FILE:
+        return True
+    if fnmatch.fnmatch(base, "*.revealed.*") or base.endswith(".revealed"):
+        return True
+    if re.fullmatch(r"\.env(\..+)?", base) and not base.endswith(SAFE_ENV_SUFFIXES):
+        return True
+    if base in ("id_rsa", "id_ed25519", "id_ecdsa") or base.endswith((".pem", ".key", ".p12", ".pfx")):
+        return True
+    return False
+
+
+BASH_PROTECTED = re.compile(
+    r"(?:^|[\s/'\"=<>|;&(])(?:\.env(?:\.(?!example|sample|template|dist|defaults)[\w.-]+)?|"
+    r"vault\.json|[\w.-]+\.revealed(?:\.[\w]+)?|id_rsa|id_ed25519|[\w.-]+\.pem)(?=$|[\s'\";|&)<>])"
+)
+BASH_ENV_DUMP = re.compile(r"(?:^|[;&|]\s*)(?:printenv|env)\s*(?:$|[;&|>])")
+
+
+# ---------------------------------------------------------------- hooks
+
+
+def _emit(obj):
+    sys.stdout.write(json.dumps(obj))
+    sys.stdout.flush()
+
+
+def hook_prompt():
+    try:
+        data = json.load(sys.stdin)
+    except ValueError:
+        return 0
+    prompt = data.get("prompt") or ""
+    root = project_root(data.get("cwd"))
+    if load_config(root).get("guard") is False:
+        return 0
+    if prompt.lstrip().startswith(BYPASS_TAG):
+        return 0
+    vault = load_vault(root)
+    findings = detect(prompt, vault, load_allowlist(root))
+    if findings:
+        stored = store_findings(root, findings)
+        lines = []
+        for (kind, _), (name, is_new) in zip(findings, stored):
+            label = kind.replace("_", " ").lower()
+            lines.append("  - %s -> {{%s}}%s" % (label, name, "" if is_new else " (already in vault)"))
+        reason = (
+            "Secrets guard: your message was NOT sent to Claude because it contains credentials.\n"
+            "They are now saved only on this computer, in .prd/vault.json:\n"
+            + "\n".join(lines)
+            + "\n\nSend your message again using the placeholders above, for example "
+            "{{%s}}. Claude will only ever see the placeholder; real values are swapped in "
+            "locally when a command runs and masked again in the output.\n"
+            "To send a message unchecked, start it with %s." % (stored[0][0], BYPASS_TAG)
+        )
+        _emit({
+            "decision": "block",
+            "reason": reason,
+            "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True},
+        })
+        return 0
+    used = sorted(set(PLACEHOLDER_RE.findall(prompt)))
+    if used:
+        known = [n for n in used if n in vault]
+        unknown = [n for n in used if n not in vault]
+        script = os.path.join(VAULT_DIR, "vault.py")
+        ctx = (
+            "Secrets guard: the user referred to vault placeholders %s. You never know their real values "
+            "and must not ask for them. To use them in a shell command run: python3 %s run -- \"<command with "
+            "{{NAME}}>\" (output comes back masked). To write them into a config file, edit a template with "
+            "{{NAME}} placeholders and run: python3 %s render TEMPLATE OUT. Never read .prd/vault.json, .env "
+            "files or *.revealed.* files. In PRDs and docs, keep the placeholders as they are."
+            % (", ".join("{{%s}}" % n for n in known) or "(none stored yet)", script, script)
+        )
+        if unknown:
+            ctx += (" Not in the vault yet: %s. Ask the user to run `python3 %s set NAME` in their own terminal."
+                    % (", ".join(unknown), script))
+        _emit({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": ctx}})
+    return 0
+
+
+def _deny(reason):
+    _emit({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": reason,
+    }})
+    return 0
+
+
+def hook_tool():
+    try:
+        data = json.load(sys.stdin)
+    except ValueError:
+        return 0
+    root = project_root(data.get("cwd"))
+    if load_config(root).get("guard") is False:
+        return 0
+    tool = data.get("tool_name") or ""
+    ti = data.get("tool_input") or {}
+    advice = ("Secrets guard: this file holds real credentials and is off-limits to the agent. "
+              "Use placeholders like {{NAME}} with `python3 .prd/vault.py run -- \"...\"` or "
+              "`python3 .prd/vault.py render TEMPLATE OUT` instead; to bring an existing .env under "
+              "the vault, run `python3 .prd/vault.py import .env`.")
+    if tool in ("Read", "Edit", "Write", "MultiEdit", "NotebookEdit"):
+        path = ti.get("file_path") or ti.get("notebook_path") or ""
+        if path and is_protected_path(path):
+            return _deny(advice)
+    elif tool in ("Grep", "Glob"):
+        for key in ("path", "glob", "pattern"):
+            v = ti.get(key) or ""
+            if tool == "Grep" and key == "pattern":
+                continue
+            if v and is_protected_path(v):
+                return _deny(advice)
+    elif tool == "Bash":
+        cmd = ti.get("command") or ""
+        uses_vault = re.search(r"vault\.py\s+(run|render|import|mask|scan|list|init)\b", cmd)
+        if uses_vault:
+            inner = cmd.split("run", 1)[1] if uses_vault.group(1) == "run" else ""
+            if inner and (BASH_PROTECTED.search(inner) or BASH_ENV_DUMP.search(inner)):
+                return _deny(advice)
+            return 0
+        if re.search(r"vault\.py\s+(set|reveal|remove)\b", cmd):
+            return _deny("Secrets guard: `set`, `reveal` and `remove` are for the user to run in their own "
+                         "terminal. Ask the user to run it.")
+        if BASH_PROTECTED.search(cmd) or BASH_ENV_DUMP.search(cmd):
+            return _deny(advice)
+        vault = load_vault(root)
+        if any(len(v) >= 4 and v in cmd for v in vault.values()):
+            return _deny("Secrets guard: this command contains a real credential value. Use its {{NAME}} "
+                         "placeholder with `python3 .prd/vault.py run -- \"...\"` instead.")
+    return 0
+
+
+# ---------------------------------------------------------------- CLI
+
+
+def cmd_init(root):
+    d = ensure_vault_dir(root)
+    me = os.path.abspath(__file__)
+    target = os.path.join(d, "vault.py")
+    if os.path.abspath(target) != me:
+        shutil.copyfile(me, target)
+        os.chmod(target, 0o755)
+    cfg = os.path.join(d, CONFIG_FILE)
+    if not os.path.exists(cfg):
+        with open(cfg, "w") as f:
+            json.dump({"guard": True}, f, indent=2)
+    allow = os.path.join(d, ALLOW_FILE)
+    if not os.path.exists(allow):
+        with open(allow, "w") as f:
+            f.write("# Values listed here (one per line) are never treated as secrets.\n")
+    if not os.path.exists(os.path.join(d, VAULT_FILE)):
+        save_vault(root, {})
+    print("Secrets vault ready in %s (vault.json is git-ignored)." % d)
+    print("Store a secret from your own terminal:  python3 .prd/vault.py set SERVER_IP")
+    return 0
+
+
+def cmd_set(root, name):
+    if not NAME_RE.match(name):
+        print("Name must be UPPER_SNAKE_CASE, e.g. DB_HOST", file=sys.stderr)
+        return 2
+    if sys.stdin.isatty():
+        value = getpass.getpass("Value for %s (hidden): " % name)
+    else:
+        value = sys.stdin.read().rstrip("\n")
+    if not value:
+        print("Empty value, nothing saved.", file=sys.stderr)
+        return 2
+    vault = load_vault(root)
+    vault[name] = value
+    save_vault(root, vault)
+    print("Saved {{%s}}." % name)
+    return 0
+
+
+def cmd_list(root):
+    vault = load_vault(root)
+    if not vault:
+        print("Vault is empty.")
+    for name in sorted(vault):
+        print("{{%s}}" % name)
+    return 0
+
+
+def cmd_remove(root, name):
+    vault = load_vault(root)
+    if vault.pop(name, None) is None:
+        print("No secret named %s." % name, file=sys.stderr)
+        return 1
+    save_vault(root, vault)
+    print("Removed {{%s}}." % name)
+    return 0
+
+
+def cmd_run(root, argv):
+    if argv and argv[0] == "--":
+        argv = argv[1:]
+    if not argv:
+        print('Usage: vault.py run -- "<command>"', file=sys.stderr)
+        return 2
+    vault = load_vault(root)
+    command = " ".join(argv)
+    real, missing = substitute(command, vault, quote=True)
+    if missing:
+        print("Not in vault: %s. Ask the user to run: python3 .prd/vault.py set NAME"
+              % ", ".join(sorted(set(missing))), file=sys.stderr)
+        return 2
+    env = dict(os.environ)
+    env.update(vault)
+    proc = subprocess.run(real, shell=True, cwd=os.getcwd(), env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out = proc.stdout.decode("utf-8", errors="replace")
+    sys.stdout.write(mask(out, vault))
+    if out and not out.endswith("\n"):
+        sys.stdout.write("\n")
+    return proc.returncode
+
+
+def cmd_render(root, template, out, quiet_name=None):
+    vault = load_vault(root)
+    with open(template) as f:
+        text = f.read()
+    filled, missing = substitute(text, vault)
+    if missing:
+        print("Not in vault: %s" % ", ".join(sorted(set(missing))), file=sys.stderr)
+        return 2
+    with open(out, "w") as f:
+        f.write(filled)
+    os.chmod(out, 0o600)
+    n = len(PLACEHOLDER_RE.findall(text))
+    print("Wrote %s (%d placeholder(s) filled). Contents not shown." % (quiet_name or out, n))
+    return 0
+
+
+def revealed_path(path):
+    stem, ext = os.path.splitext(path)
+    return "%s.revealed%s" % (stem, ext or ".txt")
+
+
+def cmd_import(root, path):
+    vault = load_vault(root)
+    by_value = {v: k for k, v in vault.items()}
+    out_lines, names = [], []
+    with open(path) as f:
+        for line in f:
+            m = re.match(r"^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)(.*)$", line.rstrip("\n"))
+            if (not m or not m.group(4).strip() or _is_placeholder(_clean_value(m.group(4)))
+                    or _is_plain_setting(_clean_value(m.group(4)))):
+                out_lines.append(line.rstrip("\n"))
+                continue
+            key, value = m.group(2).upper(), _clean_value(m.group(4))
+            name = by_value.get(value)
+            if not name:
+                name, i = key, 2
+                while name in vault and vault[name] != value:
+                    name = "%s_%d" % (key, i)
+                    i += 1
+                vault[name] = value
+                by_value[value] = name
+            names.append(name)
+            out_lines.append("%s%s%s{{%s}}" % (m.group(1), m.group(2), m.group(3), name))
+    save_vault(root, vault)
+    tpl = path + ".template"
+    with open(tpl, "w") as f:
+        f.write("\n".join(out_lines) + "\n")
+    print("Moved %d value(s) into the vault: %s" % (len(names), ", ".join("{{%s}}" % n for n in names)))
+    print("Wrote %s with placeholders. Rebuild the real file any time with:" % tpl)
+    print("  python3 .prd/vault.py render %s %s" % (tpl, path))
+    return 0
+
+
+def cmd_mask(root, path):
+    vault = load_vault(root)
+    with open(path) as f:
+        text = f.read()
+    masked = mask(text, vault)
+    if masked != text:
+        with open(path, "w") as f:
+            f.write(masked)
+        print("Masked real values in %s." % path)
+    else:
+        print("No vault values found in %s." % path)
+    return 0
+
+
+def cmd_scan(root, path):
+    with open(path) as f:
+        text = f.read()
+    findings = detect(text, load_vault(root), load_allowlist(root))
+    if not findings:
+        print("No secrets found in %s." % path)
+        return 0
+    print("Possible secrets in %s (values hidden):" % path)
+    for kind, value in findings:
+        print("  - %s (%d chars)" % (kind, len(value)))
+    print("Run `python3 .prd/vault.py import %s` for dotenv files, or move them with `set`." % path)
+    return 1
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "hook-prompt":
+        return hook_prompt()
+    if cmd == "hook-tool":
+        return hook_tool()
+    root = project_root()
+    if cmd == "init":
+        return cmd_init(root)
+    if cmd == "set" and len(rest) == 1:
+        return cmd_set(root, rest[0])
+    if cmd == "list":
+        return cmd_list(root)
+    if cmd == "remove" and len(rest) == 1:
+        return cmd_remove(root, rest[0])
+    if cmd == "run":
+        return cmd_run(root, rest)
+    if cmd == "render" and len(rest) == 2:
+        return cmd_render(root, rest[0], rest[1])
+    if cmd == "reveal" and len(rest) == 1:
+        out = revealed_path(rest[0])
+        rc = cmd_render(root, rest[0], out)
+        if rc == 0:
+            print("Open %s to see the real values. It is git-ignored and hidden from Claude." % out)
+        return rc
+    if cmd == "import" and len(rest) == 1:
+        return cmd_import(root, rest[0])
+    if cmd == "mask" and len(rest) == 1:
+        return cmd_mask(root, rest[0])
+    if cmd == "scan" and len(rest) == 1:
+        return cmd_scan(root, rest[0])
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
