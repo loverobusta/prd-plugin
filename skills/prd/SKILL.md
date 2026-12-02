@@ -1,6 +1,6 @@
 ---
 name: "prd"
-description: "Plan an app or feature before building: step-by-step discovery docs (goal, audience, context, do/don't rules), a build-ready PRD.md, plain-language feature requests turned into features.md, and a secrets guard that keeps real IPs, DB endpoints and .env values hidden behind placeholders. Use when the user runs /prd, asks for a PRD, product spec, requirements doc or feature spec, wants to plan, scope or spec an app or feature, or asks to review or improve this skill."
+description: "Plan an app or feature before building: step-by-step discovery docs (goal, audience, context, do/don't rules), a build-ready PRD.md, plain-language feature requests turned into features.md, model routing (Opus for research, Sonnet for building, Haiku for quick questions), and a secrets guard that keeps real IPs, DB endpoints and .env values hidden behind placeholders. Use when the user runs /prd, asks for a PRD, product spec, requirements doc or feature spec, wants to plan, scope or spec an app or feature, or asks to review or improve this skill."
 ---
 
 # PRD Writer
@@ -19,12 +19,17 @@ If the user typed something after the command (`/prd`, or `/prd-writer:prd` as a
 | says `/prd review`, or asks "is my PRD good / complete?" | **Health check** | `references/self-review.md` §1 |
 | says `/prd review-skill`, or asks to upgrade or improve this skill | **Skill review** | `references/self-review.md` §3 |
 | mentions servers, IPs, databases, domains, `.env`, keys or passwords | **Secrets guard**: always on, in every mode | `references/secrets-guard.md` |
+| says `/prd models` or "change models", or it's the first real task in a project | **Model routing** setup | `references/models.md` |
 
 If it's unclear whether the user wants discovery or a direct PRD, ask once: "Do you want to go step by step (goal → audience → context → rules → PRD), or should I write the PRD straight away?"
 
 ## Secrets guard (always on)
 
 Real credentials never appear in anything you write or say. The agent works with placeholders like `{{SERVER_IP}}` and `{{DB_HOST}}`, and the user's real values live in `.prd/vault.json` on their computer. `scripts/vault.py` (in this skill's directory) swaps the real values in when a command runs and masks them in the output. Read `references/secrets-guard.md` the first time anything credential-like comes up, and before any command that touches a server, database or `.env` file.
+
+## Model routing (always on)
+
+Use the right model for the job: **research and heavy work → Opus**, **building → Sonnet**, **quick questions → Haiku**, unless the user chose differently. Read `references/models.md` before the first real task in a project. It covers asking the user once and saving the choice in `.prd/config.json`, classifying each request, handing work to the `prd-researcher`, `prd-builder` and `prd-quick` helpers on those models, and suggesting a model switch where a helper can't be used (including in Claude apps).
 
 ## PRD workflow
 

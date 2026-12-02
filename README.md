@@ -13,7 +13,25 @@ PRD Writer takes you from a vague idea to build-ready product docs, step by step
 | **Feature** | "customers should be able to pay later" (after the app is built) | A structured entry in `product/features.md` (your words kept verbatim, then user story, flow, edge cases, acceptance criteria, schema changes) with the PRD updated to match |
 | **Health check** | `/prd review` | A 15-point score of your PRD, the top 3 gaps and an offer to fix them |
 | **Skill review** | `/prd review-skill` | The skill audits itself against what went wrong in past sessions and proposes exact edits to its own instructions |
+| **Model routing** | Always on | Research and heavy work go to **Opus**, building to **Sonnet**, quick questions to **Haiku**. You choose once per project. Details below. |
 | **Secrets guard** | Always on | Credentials are blocked, stored locally and replaced with placeholders. Details below. |
+
+## Model routing
+
+The first time you use the skill in a project, it asks which model to use for each kind of work and saves your answer in `.prd/config.json`:
+
+| Kind of work | Examples | Default |
+|---|---|---|
+| Research / heavy | competitor research, evidence for the PRD, full PRD drafts, architecture, `/prd review-skill` | **Opus** |
+| Execute / build | coding tasks from the PRD, running tests, wiring the database | **Sonnet** |
+| Quick question | "what's a junction table?", "is F-003 shipped?" | **Haiku** |
+
+- **Auto mode** (default, Claude Code plugin): each task goes to a helper running on your chosen model: `prd-researcher`, `prd-builder` or `prd-quick`. Your main session doesn't need to switch.
+- **Suggest mode**: everything stays in your session, and the skill suggests `/model opus` or `/model sonnet` when a big task doesn't fit your current model.
+- **Shortcuts**: `/prd-writer:ask <question>` answers fast on Haiku; `/prd-writer:research <topic>` does deep research on Opus and returns sources.
+- **Claude apps**: models can't be switched automatically there, so the skill suggests which model to pick for big tasks.
+
+Run `/prd models` (or say "change models") to change your choice.
 
 ## Secrets guard
 
@@ -119,6 +137,10 @@ claude:  Adds F-004 to product/features.md, updates the PRD schema and events, a
   plugin.json              plugin manifest
   marketplace.json         lets this repo be added as a marketplace
 hooks/hooks.json           secrets guard hooks (UserPromptSubmit, PreToolUse)
+agents/
+  prd-researcher.md        research and heavy work (Opus)
+  prd-builder.md           executes build tasks (Sonnet)
+  prd-quick.md             quick answers (Haiku)
 skills/prd/
   SKILL.md                 entry point: mode router, PRD workflow, quality rules
   references/
@@ -127,8 +149,11 @@ skills/prd/
     features.md            plain-language feature requests → features.md
     self-review.md         PRD health check, skill retrospective, review-skill
     secrets-guard.md       placeholder rules and vault usage
+    models.md              model routing: ask once, classify, delegate, suggest
   scripts/vault.py         vault, masking and hook logic (Python 3, no dependencies)
-dist/prd.zip               upload-ready package for Claude apps
+skills/ask/SKILL.md        /prd-writer:ask (Haiku)
+skills/research/SKILL.md   /prd-writer:research (Opus, separate helper)
+dist/prd.zip               upload-ready package for Claude apps (main skill)
 ```
 
 ## Contributing
