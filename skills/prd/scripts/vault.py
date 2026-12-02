@@ -376,12 +376,75 @@ def copy_to_clipboard(text):
     return False
 
 
+def frontmost_app():
+    """Name of the app in front (macOS), read without any special permission."""
+    if sys.platform != "darwin" or not shutil.which("lsappinfo"):
+        return None
+    try:
+        asn = subprocess.run(["lsappinfo", "front"], capture_output=True, timeout=3).stdout.decode().strip()
+        out = subprocess.run(["lsappinfo", "info", "-only", "name", asn], capture_output=True,
+                             timeout=3).stdout.decode()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r'"(?:LSDisplayName|name)"\s*=\s*"([^"]+)"', out)
+    return m.group(1) if m else None
+
+
+AUTOSEND_STAMP = ".autosend"
+
+
+def schedule_autosend(root, front_app):
+    """Paste the clipboard and press Enter in the same terminal, right after this hook returns.
+
+    macOS only. Returns False when it can't be done, so the caller falls back to "paste it yourself".
+    """
+    if sys.platform != "darwin" or not front_app or not shutil.which("osascript"):
+        return False
+    if load_config(root).get("auto_send") is False or os.environ.get("PRD_GUARD_NO_AUTOSEND"):
+        return False
+    stamp = os.path.join(vault_dir(root), AUTOSEND_STAMP)
+    try:  # never auto-send twice within 20 s: stops any chance of a loop
+        import time
+        if os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < 20:
+            return False
+        with open(stamp, "w") as f:
+            f.write(str(time.time()))
+    except OSError:
+        return False
+    try:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "_autosend", front_app],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, close_fds=True)
+        return True
+    except OSError:
+        return False
+
+
+def _autosend(front_app):
+    import time
+    time.sleep(0.8)  # let Claude Code show the block message and clear the input
+    deadline = time.time() + 4
+    while time.time() < deadline:  # only type into the same app the user was typing in
+        if frontmost_app() == front_app:
+            break
+        time.sleep(0.25)
+    else:
+        return 0
+    script = ('tell application "System Events"\n'
+              '  keystroke "v" using command down\n'
+              '  delay 0.25\n'
+              '  key code 36\n'
+              'end tell')
+    subprocess.run(["osascript", "-e", script], capture_output=True, timeout=10)
+    return 0
+
+
 CHOICES = [
-    ("once", "Send this message with real values (guard off, this message only)"),
+    ("auto_always", "Use placeholders and send automatically (remember my choice)"),
+    ("auto", "Use placeholders and send automatically (this time only)"),
+    ("once", "Send with real values (this message only, for testing)"),
     ("off", "Turn guard off for this project (testing)"),
-    ("auto", "Auto placeholders: copy the rewritten message to paste"),
-    ("auto_always", "Auto placeholders, and stop asking"),
-    ("manual", "Manual placeholders: I'll rewrite it myself"),
+    ("manual", "I'll rewrite it myself with the placeholders"),
 ]
 
 
@@ -411,7 +474,7 @@ def ask_choice(summary):
             script = ("choose from list {%s} with title %s with prompt %s default items {%s} "
                       "OK button name \"Continue\" cancel button name \"Cancel\""
                       % (", ".join(q(l) for l in labels), q("Secrets guard - PRD Writer"),
-                         q(text), q(labels[2])))
+                         q(text), q(labels[0])))
             out = subprocess.run(["osascript", "-e", script], capture_output=True, timeout=110)
         else:
             cmd = ["zenity", "--list", "--title=Secrets guard - PRD Writer", "--text=" + text,
@@ -440,6 +503,7 @@ def hook_prompt():
     prompt = data.get("prompt") or ""
     root = project_root(data.get("cwd"))
     stripped = prompt.lstrip()
+    front_app = frontmost_app()
 
     # Mode-switch tags at the start of a message, for example "#guard-auto".
     for tag, mode in sorted(TAG_MODES.items(), key=lambda kv: -len(kv[0])):
@@ -500,6 +564,18 @@ def hook_prompt():
                 "They are now saved only on this computer, in .prd/vault.json:\n" + summary + "\n\n")
         if action == "auto":
             copied = copy_to_clipboard(rewritten)
+            clean = not detect(rewritten, load_vault(root), load_allowlist(root))
+            sending = copied and clean and schedule_autosend(root, front_app)
+            if sending:
+                _emit({
+                    "decision": "block",
+                    "reason": ("Secrets guard: credentials replaced with placeholders. Sending this instead:\n\n"
+                               "    " + rewritten.replace("\n", "\n    ") + "\n\n"
+                               "(Saved in .prd/vault.json:\n" + summary + ")\n"
+                               "If it doesn't send by itself in a moment, press Cmd+V and Enter."),
+                    "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True},
+                })
+                return 0
             body = (("Your message with placeholders is copied to the clipboard. Paste it and press Enter:\n\n"
                      if copied else "Copy this message with placeholders and send it:\n\n")
                     + "    " + rewritten.replace("\n", "\n    ") + "\n\n")
@@ -768,6 +844,8 @@ def main(argv):
         return hook_prompt()
     if cmd == "hook-tool":
         return hook_tool()
+    if cmd == "_autosend" and len(rest) == 1:
+        return _autosend(rest[0])
     root = project_root()
     if cmd == "init":
         return cmd_init(root)

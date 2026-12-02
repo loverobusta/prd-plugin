@@ -57,13 +57,13 @@ When a message contains credentials, a small pop-up asks what to do (macOS, or L
 
 | Option | What happens |
 |---|---|
-| **Send with real values (this message only)** | The message goes to Claude unchanged. Use it for a one-off test. |
+| **Use placeholders and send automatically (remember my choice)** *(default)* | The message is rewritten (`78.23.42.3` → `{{SERVER_IP}}`) and **sent for you**. You aren't asked again in this project. |
+| **Use placeholders and send automatically (this time only)** | The same, but you're asked again next time. |
+| **Send with real values (this message only, for testing)** | The message goes to Claude unchanged. |
 | **Turn guard off for this project (testing)** | No checks until you turn it back on. Each message that contains credentials shows a reminder that the guard is off. |
-| **Auto placeholders** | The message is rewritten (`78.23.42.3` → `{{SERVER_IP}}`) and **copied to your clipboard**. Paste it and press Enter. |
-| **Auto placeholders, and stop asking** | The same, and auto becomes the default for this project. |
-| **Manual placeholders** | You rewrite the message yourself using the names shown. Cancel does the same. |
+| **I'll rewrite it myself** | You retype the message using the names shown. Cancel does the same. |
 
-Claude Code hooks can block a message but can't edit and resend it for you. That's why auto mode puts the rewritten message on your clipboard instead.
+**How auto-send works:** Claude Code hooks can block a message but can't change it. So the guard blocks the original, puts the placeholder version on your clipboard, and on macOS pastes it and presses Enter in the same terminal window. The first time, macOS asks you to allow your terminal app (Terminal, iTerm, VS Code…) under **System Settings → Privacy & Security → Accessibility**. If that's not allowed, or you've switched to another app, nothing is typed; just press Cmd+V and Enter yourself. On Linux and Windows, the message is copied for you to paste. To switch auto-send off, set `"auto_send": false` in `.prd/config.json`.
 
 When there's no pop-up (Windows, SSH, or a desktop that can't show it), the message is blocked, and the rewritten message is shown for you to copy. You switch modes by starting a message with a tag:
 
@@ -72,7 +72,7 @@ When there's no pop-up (Windows, SSH, or a desktop that can't show it), the mess
 | `#guard-off` | Send this one message with real values |
 | `#guard-off-project` | Guard off for this project (testing) |
 | `#guard-on` | Guard on, asks each time (default) |
-| `#guard-auto` / `#guard-manual` | Guard on, always auto / always manual |
+| `#guard-auto` / `#guard-manual` | Guard on, always auto (placeholders + send) / always manual |
 
 You can also run `python3 .prd/vault.py mode ask|auto|manual|off` in your terminal.
 

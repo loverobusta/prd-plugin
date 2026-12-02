@@ -43,10 +43,12 @@ When a message contains credentials, the hook asks the user with a pop-up, or fo
 
 | Mode | Behaviour |
 |---|---|
-| `ask` (default) | A pop-up offers: send with real values once · guard off for the project · auto placeholders · auto and stop asking · manual placeholders |
-| `auto` | Block, save to the vault, and copy the rewritten message (with placeholders) to the clipboard for the user to paste |
+| `ask` (default) | A pop-up offers: placeholders + auto-send (remember) · placeholders + auto-send (once) · real values once · guard off for the project · manual placeholders |
+| `auto` | Block, save to the vault, copy the rewritten message (with placeholders) to the clipboard, and on macOS paste it and press Enter automatically |
 | `manual` | Block, save to the vault, list the placeholder names for the user to use |
 | `off` | No checks (for testing). A reminder appears whenever a message contains credentials. |
+
+If a message arrives that the guard just rewrote (it contains only placeholders), treat it as the user's real request and carry on normally.
 
 The user switches modes with a tag at the start of a message (`#guard-off` for one message, `#guard-off-project`, `#guard-on`, `#guard-auto`, `#guard-manual`) or by running `python3 .prd/vault.py mode <mode>`. Never change the mode yourself, and never suggest turning the guard off just to make your work easier.
 

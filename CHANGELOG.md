@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0 (2026-12-02)
+
+- **Auto-send**: with auto placeholders, the guard now sends the rewritten message for you (on macOS it pastes it and presses Enter in the same terminal), so you don't have to paste it. It falls back to the clipboard if macOS Accessibility permission isn't granted or another app is in front. It never auto-sends twice within 20 seconds.
+- The pop-up's first and default option is now "Use placeholders and send automatically (remember my choice)", so you're asked only once per project.
+- New setting `"auto_send": false` in `.prd/config.json`.
+
 ## 1.3.2 (2026-12-02)
 
 - Repository renamed to `loverobusta/prd-plugin`; the install commands and links are updated. The old `prd-skill` address redirects.
