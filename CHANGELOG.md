@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1 (2026-12-02)
+
+- **Wider hostname detection**: server and database hostnames are now caught, for example `claude-rds.abc123.aws.amazon.com`, `db.company.com`, `api.prod.company.com`, cloud endpoint IDs, and any host on a database port. Public sites such as `www.mongodb.com`, `redis.io`, `github.com` and file names such as `db.config.ts` aren't flagged.
+- New `.prd/guard-watch.txt` for your own private domains.
+
 ## 1.5.0 (2026-12-02)
 
 - **Selectable options everywhere**: every choice the skill offers (the existing-PRD menu, step by step or PRD straight away, model routing, discovery questions, feature clarifications, fixing health-check gaps, next steps) now uses Claude Code's question picker. You move with the arrow keys and press Enter instead of typing numbers. Without the picker, it falls back to a numbered list.

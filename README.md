@@ -89,7 +89,7 @@ You resend the message with `{{SERVER_IP}}` and `{{DATABASE_URL}}`. From then on
 - **To see your docs with real values**, run `python3 .prd/vault.py reveal PRD.md` yourself. It writes `PRD.revealed.md`, which is git-ignored and blocked from Claude.
 - **Claude can't read secret files**: `.env`, `.prd/vault.json`, `*.revealed.*`, keys and `.pem` files are blocked by a hook. `.env.example` and `.env.template` stay readable.
 
-What it detects: public IPv4 addresses, connection strings with passwords, managed database hosts (AWS RDS, Azure, MongoDB Atlas, Supabase, Neon, PlanetScale, Upstash and others), `KEY=value` lines with secret-like names, API tokens (OpenAI, Anthropic, AWS, GitHub, GitLab, Slack, Google, Stripe, JWTs), private keys, and any value already stored in your vault.
+What it detects: public IPv4 addresses, connection strings with passwords, managed database hosts (AWS RDS, Azure, MongoDB Atlas, Supabase, Neon, PlanetScale, Upstash and others), **server and database hostnames** (for example `claude-rds.xyz12ab.aws.amazon.com`, `db.yourcompany.com`, `api.prod.yourcompany.com`, anything on a database port such as `:5432`, plus any domain you list in `.prd/guard-watch.txt`), `KEY=value` lines with secret-like names, API tokens (OpenAI, Anthropic, AWS, GitHub, GitLab, Slack, Google, Stripe, JWTs), private keys, and any value already stored in your vault.
 
 ### Vault commands
 
@@ -114,7 +114,7 @@ Claude uses `run`, `render`, `import`, `mask` and `scan`. Each of these prints p
 | Claude Code, skill folder only (no plugin) | No automatic blocking. Claude follows the placeholder rules and can use the vault, but store secrets with `vault.py set` *before* mentioning them. |
 | Claude apps (claude.ai, desktop, mobile) | Rules only. Anything you type in chat has already reached the model. The skill won't repeat or write down your secrets and will ask you to rotate anything sensitive, but it can't un-see it. Don't paste credentials there. |
 
-Fine-tuning: list values that should never be treated as secrets in `.prd/guard-allow.txt`, and see the tags above for switching modes.
+Fine-tuning: list values that should never be treated as secrets in `.prd/guard-allow.txt`, list your own private domains in `.prd/guard-watch.txt`, and see the tags above for switching modes.
 
 > The guard is a strong safety net, not a sandbox. A determined command could still print a secret in a way the masking doesn't catch, and blocked messages can still appear in Claude Code's local transcript files on your machine. Keep production credentials rotated and least-privilege.
 

@@ -182,6 +182,60 @@ DB_HOST = re.compile(
     r"redislabs\.com|aivencloud\.com|cockroachlabs\.cloud|db\.ondigitalocean\.com|"
     r"elephantsql\.com|firebaseio\.com)\b"
 )
+HOSTNAME = re.compile(r"(?<![\w@.-])((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,24})(?::(\d{2,5}))?(?![\w-])")
+INFRA_WORDS = {
+    "rds", "db", "dbs", "database", "databases", "mysql", "mariadb", "postgres", "postgresql", "pg", "psql",
+    "mongo", "mongodb", "redis", "sql", "mssql", "sqlserver", "aurora", "elasticache", "cache", "cluster",
+    "dynamo", "dynamodb", "cosmos", "cassandra", "couchdb", "elastic", "elasticsearch", "opensearch",
+    "rabbit", "rabbitmq", "kafka", "replica", "primary", "writer", "reader", "internal", "private",
+    "bastion", "vpn", "jump", "staging", "stage", "prod", "production", "dev", "uat", "qa", "admin",
+    "ssh", "sftp", "ftp", "smtp", "vault", "backend", "origin", "ec2", "vm", "node", "worker",
+}
+DB_WORDS = {"rds", "db", "dbs", "database", "databases", "mysql", "mariadb", "postgres", "postgresql",
+            "pg", "psql", "mongo", "mongodb", "redis", "sql", "mssql", "sqlserver", "aurora",
+            "elasticache", "cache", "dynamo", "dynamodb", "cosmos", "cassandra", "couchdb", "replica"}
+INFRA_SUFFIXES = ("amazonaws.com", "aws.amazon.com", "cloudapp.azure.com", "cloudapp.net",
+                  "database.azure.com", "internal", "local", "lan", "corp", "intra")
+FILE_EXTENSIONS = {"ts", "tsx", "js", "jsx", "mjs", "cjs", "json", "py", "md", "mdx", "yml", "yaml", "txt",
+                   "sql", "env", "prisma", "go", "rb", "php", "java", "kt", "swift", "css", "scss", "html",
+                   "sh", "toml", "ini", "cfg", "conf", "lock", "log", "csv", "xml", "vue", "svelte", "rs",
+                   "dart", "lua", "pem", "key", "example", "template", "local", "test", "spec", "d"}
+DB_PORTS = {"5432", "3306", "27017", "6379", "1433", "1521", "9200", "5672", "9042", "26257", "11211"}
+
+
+def classify_host(host, port=None):
+    """Return "DB_HOST" / "SERVER_HOST" for hostnames that look like private infrastructure, else None."""
+    h = host.lower().rstrip(".")
+    labels = h.split(".")
+    if len(labels) < 2 or labels[-1] in FILE_EXTENSIONS:
+        return None
+    if port in DB_PORTS:
+        return "DB_HOST"
+    # Words are checked only left of the registrable domain, so www.mongodb.com or redis.io don't trigger.
+    left = labels[:-2] if len(labels) > 2 else []
+    parts = {p for lab in left for p in re.split(r"[-_]", lab) if p}
+    if parts & DB_WORDS:
+        return "DB_HOST"
+    if parts & INFRA_WORDS:
+        return "SERVER_HOST"
+    if any(h == suf or h.endswith("." + suf) for suf in INFRA_SUFFIXES) and left:
+        return "SERVER_HOST"
+    # Random-looking IDs typical of cloud endpoints, e.g. "jheuhdhu37" in abc.jheuhdhu37.region.host.com
+    if len(labels) >= 4 and any(len(l) >= 8 and sum(c.isdigit() for c in l) >= 2 and
+                                sum(c.isalpha() for c in l) >= 3 for l in left):
+        return "SERVER_HOST"
+    return None
+
+
+def load_watchlist(root):
+    p = os.path.join(vault_dir(root), "guard-watch.txt")
+    try:
+        with open(p) as f:
+            return [l.strip().lower() for l in f if l.strip() and not l.startswith("#")]
+    except OSError:
+        return []
+
+
 TOKENS = [
     ("AWS_ACCESS_KEY", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("ANTHROPIC_API_KEY", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),
@@ -227,7 +281,7 @@ def _is_plain_setting(v):
             or bool(re.fullmatch(r"\d{1,5}", v)))
 
 
-def detect(text, vault=None, allow=frozenset()):
+def detect(text, vault=None, allow=frozenset(), watch=()):
     """Return a list of (suggested_name, value) for secrets found in text."""
     found = []
     seen = set()
@@ -259,6 +313,13 @@ def detect(text, vault=None, allow=frozenset()):
             add(name, m.group(0))
     for m in DB_HOST.finditer(text):
         add("DB_HOST", m.group(0))
+    for m in HOSTNAME.finditer(text):
+        host, port = m.group(1), m.group(2)
+        kind = classify_host(host, port)
+        if not kind and watch and any(w in host.lower() for w in watch):
+            kind = "SERVER_HOST"
+        if kind:
+            add(kind, m.group(0))
     for m in IPV4.finditer(text):
         ip = m.group(1)
         if not PRIVATE_IP.match(ip):
@@ -526,7 +587,7 @@ def hook_prompt():
 
     mode = get_mode(root)
     if mode == "off":
-        if detect(prompt, load_vault(root), load_allowlist(root)):
+        if detect(prompt, load_vault(root), load_allowlist(root), load_watchlist(root)):
             _emit({"systemMessage": "Secrets guard is OFF: this message reached Claude with real credentials. "
                                     "Start a message with #guard-on to turn it back on."})
         return 0
@@ -534,7 +595,7 @@ def hook_prompt():
         return 0
 
     vault = load_vault(root)
-    findings = detect(prompt, vault, load_allowlist(root))
+    findings = detect(prompt, vault, load_allowlist(root), load_watchlist(root))
     if findings:
         stored = store_findings(root, findings)
         pairs = [(name, value) for (_, value), (name, _) in zip(findings, stored)]
@@ -564,7 +625,7 @@ def hook_prompt():
                 "They are now saved only on this computer, in .prd/vault.json:\n" + summary + "\n\n")
         if action == "auto":
             copied = copy_to_clipboard(rewritten)
-            clean = not detect(rewritten, load_vault(root), load_allowlist(root))
+            clean = not detect(rewritten, load_vault(root), load_allowlist(root), load_watchlist(root))
             sending = copied and clean and schedule_autosend(root, front_app)
             if sending:
                 _emit({
@@ -682,6 +743,11 @@ def cmd_init(root):
     if not os.path.exists(cfg):
         with open(cfg, "w") as f:
             json.dump({"guard": True, "mode": "ask"}, f, indent=2)
+    watch = os.path.join(d, "guard-watch.txt")
+    if not os.path.exists(watch):
+        with open(watch, "w") as f:
+            f.write("# Any hostname containing one of these (one per line) is always treated as a secret,\n"
+                    "# for example your company's internal domain: mycompany.internal\n")
     allow = os.path.join(d, ALLOW_FILE)
     if not os.path.exists(allow):
         with open(allow, "w") as f:
@@ -824,7 +890,7 @@ def cmd_mask(root, path):
 def cmd_scan(root, path):
     with open(path) as f:
         text = f.read()
-    findings = detect(text, load_vault(root), load_allowlist(root))
+    findings = detect(text, load_vault(root), load_allowlist(root), load_watchlist(root))
     if not findings:
         print("No secrets found in %s." % path)
         return 0

@@ -59,3 +59,5 @@ If the guard is off and real values appear in the conversation, still follow rul
 ## Tuning
 
 - `.prd/guard-allow.txt` lists values that are never treated as secrets (one per line), such as a public demo IP.
+- `.prd/guard-watch.txt` lists domains that are always treated as secrets (one per line), such as `mycompany.internal`.
+- If a hostname that looks like a server or database (for example one with `rds`, `db`, `prod` or `internal` in it, or a cloud endpoint ID) slips through in a message, treat it like any other secret: use a placeholder and tell the user once.
