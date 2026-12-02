@@ -8,9 +8,9 @@ Use the right model for each kind of work: big models for research and hard thin
 | **Execute / build** | Coding a task from the Task Breakdown or an F-00X feature, running commands and tests, wiring the DB and config, editing docs from a clear instruction | **Sonnet** |
 | **Quick question** | "What's a junction table?", "Where is login specified?", "Is F-003 shipped?", yes/no, one-paragraph answers | **Haiku** |
 
-## 1. Ask once per project
+## 1. Ask at the start (once per project)
 
-If `.prd/config.json` has no `"models"` key, ask the user before the first piece of real work, in **one** message (use a multiple-choice question tool if you have one):
+This is **Step 0 of every PRD session**: it comes before the discovery-or-PRD question, before reading code, and before any other question. If `.prd/config.json` has no `"models"` key, ask these in **one** message (use a multiple-choice question tool if you have one). If models are already saved, just show them in one line and continue:
 
 1. Model for **research and heavy tasks**: Opus *(recommended)* · Sonnet · Fable (if the account has it)
 2. Model for **building / executing**: Sonnet *(recommended)* · Opus · Haiku

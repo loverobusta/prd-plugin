@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1 (2026-12-02)
+
+- Model routing is now **step 0 of every PRD session**: the skill asks for model choices first (or shows the saved choice in one line), before discovery or any other question. In Claude apps it opens with a one-line model tip.
+
 ## 1.3.0 (2026-12-02)
 
 - **Guard modes**: when a message contains credentials, a pop-up (macOS, or Linux with zenity) offers: send with real values once, guard off for the project (testing), auto placeholders (the rewritten message is copied to the clipboard), auto and stop asking, or manual placeholders.

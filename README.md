@@ -18,7 +18,7 @@ PRD Writer takes you from a vague idea to build-ready product docs, step by step
 
 ## Model routing
 
-The first time you use the skill in a project, it asks which model to use for each kind of work and saves your answer in `.prd/config.json`:
+**At the start of a PRD session** (step 0, before any other question), the skill asks which model to use for each kind of work and saves your answer in `.prd/config.json`. In later sessions it just shows your saved choice in one line:
 
 | Kind of work | Examples | Default |
 |---|---|---|
@@ -150,6 +150,8 @@ Copy the `skills/prd` folder into `~/.claude/skills/` (all projects) or `.claude
 
 ```
 you:     /prd I want customers of my generator business to book servicing online
+claude:  First, models: research → Opus? build → Sonnet? quick questions → Haiku? auto or suggest?
+you:     default
 claude:  Step by step (goal → audience → context → rules → PRD), or the PRD straight away?
 you:     step by step
 claude:  [Step 0] Tell me the idea in your own words…

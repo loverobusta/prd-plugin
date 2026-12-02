@@ -9,6 +9,16 @@ Turn an idea into product docs that a team, or an AI coding agent, can build fro
 
 If the user typed something after the command (`/prd`, or `/prd-writer:prd` as a plugin) or described the idea in their message, start from it.
 
+## Step 0: Model routing (always first)
+
+Before anything else in a session, including the discovery-or-PRD question and before reading code:
+
+- **Claude Code, `.prd/config.json` has no `"models"` key:** ask the model questions from `references/models.md` §1 first (research model, build model, quick-question model, auto or suggest mode) in **one** message, save the answers, then continue.
+- **Claude Code, models already saved:** start your first reply with one line: `Models: research Opus · build Sonnet · quick Haiku (auto). Say "change models" to change.` (using the saved values). Then continue.
+- **Claude apps** (no model switching there): start with one line recommending the model for this session. For example: "Tip: pick Opus in the model menu for discovery and PRD drafting; Haiku is enough for quick questions later." Don't ask a question.
+
+If the user answers "default" or skips, use Opus / Sonnet / Haiku in auto mode.
+
 ## Pick the mode
 
 | The user… | Mode | Read |
@@ -19,7 +29,7 @@ If the user typed something after the command (`/prd`, or `/prd-writer:prd` as a
 | says `/prd review`, or asks "is my PRD good / complete?" | **Health check** | `references/self-review.md` §1 |
 | says `/prd review-skill`, or asks to upgrade or improve this skill | **Skill review** | `references/self-review.md` §3 |
 | mentions servers, IPs, databases, domains, `.env`, keys or passwords | **Secrets guard**: always on, in every mode | `references/secrets-guard.md` |
-| says `/prd models` or "change models", or it's the first real task in a project | **Model routing** setup | `references/models.md` |
+| says `/prd models` or "change models" | **Model routing** setup (also Step 0 of every session) | `references/models.md` |
 
 If it's unclear whether the user wants discovery or a direct PRD, ask once: "Do you want to go step by step (goal → audience → context → rules → PRD), or should I write the PRD straight away?"
 
@@ -29,7 +39,7 @@ Real credentials never appear in anything you write or say. The agent works with
 
 ## Model routing (always on)
 
-Use the right model for the job: **research and heavy work → Opus**, **building → Sonnet**, **quick questions → Haiku**, unless the user chose differently. Read `references/models.md` before the first real task in a project. It covers asking the user once and saving the choice in `.prd/config.json`, classifying each request, handing work to the `prd-researcher`, `prd-builder` and `prd-quick` helpers on those models, and suggesting a model switch where a helper can't be used (including in Claude apps).
+Use the right model for the job: **research and heavy work → Opus**, **building → Sonnet**, **quick questions → Haiku**, unless the user chose differently. Step 0 above runs at the start of every session; read `references/models.md` for the details. It covers asking the user once and saving the choice in `.prd/config.json`, classifying each request, handing work to the `prd-researcher`, `prd-builder` and `prd-quick` helpers on those models, and suggesting a model switch where a helper can't be used (including in Claude apps).
 
 ## PRD workflow
 
