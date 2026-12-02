@@ -11,6 +11,11 @@ User commands (run these in your own terminal):
   python3 .prd/vault.py set NAME               store a secret (typed hidden)
   python3 .prd/vault.py list                   show stored names (never values)
   python3 .prd/vault.py remove NAME            delete a secret
+  python3 .prd/vault.py mode [ask|auto|manual|off]
+                                               what to do when a message has secrets:
+                                               ask = pop-up each time (default),
+                                               auto = rewrite + copy to clipboard,
+                                               manual = you rewrite it, off = no guard
   python3 .prd/vault.py reveal FILE            write FILE with real values to
                                                FILE.revealed.<ext> for you to open
 
@@ -83,7 +88,7 @@ def ensure_vault_dir(root):
     cfg = os.path.join(d, CONFIG_FILE)
     if not os.path.exists(cfg):
         with open(cfg, "w") as f:
-            json.dump({"guard": True}, f, indent=2)
+            json.dump({"guard": True, "mode": "ask"}, f, indent=2)
     root_gi = os.path.join(root, ".gitignore")
     wanted = [".prd/vault.json", "*.revealed.*", ".env", ".env.*", "!.env.example", "!.env.template"]
     existing = ""
@@ -319,6 +324,114 @@ def _emit(obj):
     sys.stdout.flush()
 
 
+MODES = ("ask", "auto", "manual", "off")
+TAG_MODES = {
+    "#guard-off-project": "off",
+    "#guard-on": "ask",
+    "#guard-ask": "ask",
+    "#guard-auto": "auto",
+    "#guard-manual": "manual",
+}
+
+
+def get_mode(root):
+    cfg = load_config(root)
+    mode = cfg.get("mode")
+    if mode in MODES:
+        return mode
+    return "off" if cfg.get("guard") is False else "ask"
+
+
+def set_mode(root, mode):
+    d = ensure_vault_dir(root)
+    cfg = load_config(root)
+    cfg["mode"] = mode
+    cfg["guard"] = mode != "off"
+    with open(os.path.join(d, CONFIG_FILE), "w") as f:
+        json.dump(cfg, f, indent=2)
+
+
+def rewrite_with_placeholders(text, pairs):
+    for name, value in sorted(pairs, key=lambda nv: -len(nv[1])):
+        text = text.replace(value, "{{%s}}" % name)
+    return text
+
+
+def copy_to_clipboard(text):
+    candidates = []
+    if sys.platform == "darwin":
+        candidates = [["pbcopy"]]
+    elif os.name == "nt":
+        candidates = [["clip"]]
+    else:
+        candidates = [["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]]
+    for cmd in candidates:
+        if shutil.which(cmd[0]):
+            try:
+                subprocess.run(cmd, input=text.encode("utf-8"), timeout=5, check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return True
+            except (OSError, subprocess.SubprocessError):
+                continue
+    return False
+
+
+CHOICES = [
+    ("once", "Send this message with real values (guard off, this message only)"),
+    ("off", "Turn guard off for this project (testing)"),
+    ("auto", "Auto placeholders: copy the rewritten message to paste"),
+    ("auto_always", "Auto placeholders, and stop asking"),
+    ("manual", "Manual placeholders: I'll rewrite it myself"),
+]
+
+
+def _gui_available():
+    if os.environ.get("PRD_GUARD_NO_DIALOG") or os.environ.get("SSH_CONNECTION") or os.environ.get("CI"):
+        return False
+    if sys.platform == "darwin":
+        return bool(shutil.which("osascript"))
+    if os.name != "nt" and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return bool(shutil.which("zenity"))
+    return False
+
+
+def ask_choice(summary):
+    """Show a native picker. Returns a CHOICES key, "manual" on cancel, or None if no dialog is possible."""
+    forced = os.environ.get("PRD_GUARD_TEST_CHOICE")  # for automated tests only
+    if forced:
+        return forced
+    if not _gui_available():
+        return None
+    labels = [label for _, label in CHOICES]
+    text = "Your message contains credentials:\n" + summary + "\nWhat should happen?"
+    try:
+        if sys.platform == "darwin":
+            def q(x):
+                return '"' + x.replace("\\", "\\\\").replace('"', '\\"') + '"'
+            script = ("choose from list {%s} with title %s with prompt %s default items {%s} "
+                      "OK button name \"Continue\" cancel button name \"Cancel\""
+                      % (", ".join(q(l) for l in labels), q("Secrets guard - PRD Writer"),
+                         q(text), q(labels[2])))
+            out = subprocess.run(["osascript", "-e", script], capture_output=True, timeout=110)
+        else:
+            cmd = ["zenity", "--list", "--title=Secrets guard - PRD Writer", "--text=" + text,
+                   "--column=Action", "--width=560", "--height=330"] + labels
+            out = subprocess.run(cmd, capture_output=True, timeout=110)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    picked = out.stdout.decode("utf-8", errors="replace").strip()
+    for key, label in CHOICES:
+        if picked == label:
+            return key
+    if sys.platform == "darwin":
+        # osascript prints "false" with exit 0 on Cancel; a non-zero exit means the dialog failed.
+        if out.returncode != 0:
+            return None
+    elif out.returncode not in (0, 1):
+        return None  # zenity: 1 = cancelled, anything else = could not show
+    return "manual"  # cancelled or closed
+
+
 def hook_prompt():
     try:
         data = json.load(sys.stdin)
@@ -326,33 +439,85 @@ def hook_prompt():
         return 0
     prompt = data.get("prompt") or ""
     root = project_root(data.get("cwd"))
-    if load_config(root).get("guard") is False:
+    stripped = prompt.lstrip()
+
+    # Mode-switch tags at the start of a message, for example "#guard-auto".
+    for tag, mode in sorted(TAG_MODES.items(), key=lambda kv: -len(kv[0])):
+        if stripped.startswith(tag):
+            set_mode(root, mode)
+            stripped = stripped[len(tag):].lstrip()
+            if mode == "off" or not stripped:
+                note = {"off": "Secrets guard is OFF for this project. Turn it back on with #guard-on.",
+                        "ask": "Secrets guard is ON (asks each time).",
+                        "auto": "Secrets guard is ON (auto placeholders).",
+                        "manual": "Secrets guard is ON (manual placeholders)."}[mode]
+                if not stripped:
+                    _emit({"decision": "block", "reason": note,
+                           "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}})
+                else:
+                    _emit({"systemMessage": note})
+                return 0
+            prompt = stripped
+            break
+
+    mode = get_mode(root)
+    if mode == "off":
+        if detect(prompt, load_vault(root), load_allowlist(root)):
+            _emit({"systemMessage": "Secrets guard is OFF: this message reached Claude with real credentials. "
+                                    "Start a message with #guard-on to turn it back on."})
         return 0
-    if prompt.lstrip().startswith(BYPASS_TAG):
+    if stripped.startswith(BYPASS_TAG):
         return 0
+
     vault = load_vault(root)
     findings = detect(prompt, vault, load_allowlist(root))
     if findings:
         stored = store_findings(root, findings)
+        pairs = [(name, value) for (_, value), (name, _) in zip(findings, stored)]
+        rewritten = rewrite_with_placeholders(prompt, pairs)
         lines = []
         for (kind, _), (name, is_new) in zip(findings, stored):
             label = kind.replace("_", " ").lower()
             lines.append("  - %s -> {{%s}}%s" % (label, name, "" if is_new else " (already in vault)"))
-        reason = (
-            "Secrets guard: your message was NOT sent to Claude because it contains credentials.\n"
-            "They are now saved only on this computer, in .prd/vault.json:\n"
-            + "\n".join(lines)
-            + "\n\nSend your message again using the placeholders above, for example "
-            "{{%s}}. Claude will only ever see the placeholder; real values are swapped in "
-            "locally when a command runs and masked again in the output.\n"
-            "To send a message unchecked, start it with %s." % (stored[0][0], BYPASS_TAG)
-        )
+        summary = "\n".join(lines)
+
+        action = mode
+        if mode == "ask":
+            action = ask_choice(summary) or "auto"
+        if action == "once":
+            _emit({"systemMessage": "Secrets guard: sent with real values (this message only)."})
+            return 0
+        if action == "off":
+            set_mode(root, "off")
+            _emit({"systemMessage": "Secrets guard is OFF for this project (testing). "
+                                    "Start a message with #guard-on to turn it back on."})
+            return 0
+        if action == "auto_always":
+            set_mode(root, "auto")
+            action = "auto"
+
+        head = ("Secrets guard: your message was NOT sent to Claude because it contains credentials.\n"
+                "They are now saved only on this computer, in .prd/vault.json:\n" + summary + "\n\n")
+        if action == "auto":
+            copied = copy_to_clipboard(rewritten)
+            body = (("Your message with placeholders is copied to the clipboard. Paste it and press Enter:\n\n"
+                     if copied else "Copy this message with placeholders and send it:\n\n")
+                    + "    " + rewritten.replace("\n", "\n    ") + "\n\n")
+        else:
+            body = ("Send your message again using the placeholders above, for example {{%s}}.\n\n"
+                    % stored[0][0])
+        tail = ("Real API calls still work with placeholders: Claude runs them through vault.py, which swaps "
+                "the real values in on your computer.\n"
+                "Other options: start a message with #guard-off to send it with real values once, "
+                "#guard-off-project to switch the guard off for testing, #guard-auto or #guard-manual to stop "
+                "being asked, #guard-on to ask again.")
         _emit({
             "decision": "block",
-            "reason": reason,
+            "reason": head + body + tail,
             "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True},
         })
         return 0
+
     used = sorted(set(PLACEHOLDER_RE.findall(prompt)))
     if used:
         known = [n for n in used if n in vault]
@@ -388,7 +553,7 @@ def hook_tool():
     except ValueError:
         return 0
     root = project_root(data.get("cwd"))
-    if load_config(root).get("guard") is False:
+    if get_mode(root) == "off":
         return 0
     tool = data.get("tool_name") or ""
     ti = data.get("tool_input") or {}
@@ -440,7 +605,7 @@ def cmd_init(root):
     cfg = os.path.join(d, CONFIG_FILE)
     if not os.path.exists(cfg):
         with open(cfg, "w") as f:
-            json.dump({"guard": True}, f, indent=2)
+            json.dump({"guard": True, "mode": "ask"}, f, indent=2)
     allow = os.path.join(d, ALLOW_FILE)
     if not os.path.exists(allow):
         with open(allow, "w") as f:
@@ -606,6 +771,14 @@ def main(argv):
     root = project_root()
     if cmd == "init":
         return cmd_init(root)
+    if cmd == "mode":
+        if rest and rest[0] in MODES:
+            set_mode(root, rest[0])
+        elif rest:
+            print("Mode must be one of: %s" % ", ".join(MODES), file=sys.stderr)
+            return 2
+        print("Secrets guard mode: %s" % get_mode(root))
+        return 0
     if cmd == "set" and len(rest) == 1:
         return cmd_set(root, rest[0])
     if cmd == "list":

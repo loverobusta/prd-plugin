@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0 (2026-12-02)
+
+- **Guard modes**: when a message contains credentials, a pop-up (macOS, or Linux with zenity) offers: send with real values once, guard off for the project (testing), auto placeholders (the rewritten message is copied to the clipboard), auto and stop asking, or manual placeholders.
+- Tags `#guard-off`, `#guard-off-project`, `#guard-on`, `#guard-auto` and `#guard-manual`, plus `vault.py mode ask|auto|manual|off`.
+- When the guard is off, a reminder appears on any message that contains credentials.
+
 ## 1.2.0 (2026-12-02)
 
 - **Model routing**: the skill asks once per project which model to use for research, building and quick questions (defaults: Opus, Sonnet, Haiku) and saves the choice in `.prd/config.json`. In auto mode, work goes to new plugin helpers (`prd-researcher`, `prd-builder`, `prd-quick`) on those models; in suggest mode, or in Claude apps, it recommends a model switch for big tasks.

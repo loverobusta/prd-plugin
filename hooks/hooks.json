@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/prd/scripts/vault.py\" hook-prompt",
-            "timeout": 10
+            "timeout": 120
           }
         ]
       }

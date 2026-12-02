@@ -37,8 +37,23 @@ That creates `.prd/` (with `vault.py`, `config.json`, `guard-allow.txt` and an e
 
 > Secrets are kept in `.prd/vault.json` on your computer and never shown to me. To add one, run `python3 .prd/vault.py set NAME` in your terminal and refer to it as `{{NAME}}` in chat.
 
+## Guard modes (the user's choice)
+
+When a message contains credentials, the hook asks the user with a pop-up, or follows the saved mode:
+
+| Mode | Behaviour |
+|---|---|
+| `ask` (default) | A pop-up offers: send with real values once · guard off for the project · auto placeholders · auto and stop asking · manual placeholders |
+| `auto` | Block, save to the vault, and copy the rewritten message (with placeholders) to the clipboard for the user to paste |
+| `manual` | Block, save to the vault, list the placeholder names for the user to use |
+| `off` | No checks (for testing). A reminder appears whenever a message contains credentials. |
+
+The user switches modes with a tag at the start of a message (`#guard-off` for one message, `#guard-off-project`, `#guard-on`, `#guard-auto`, `#guard-manual`) or by running `python3 .prd/vault.py mode <mode>`. Never change the mode yourself, and never suggest turning the guard off just to make your work easier.
+
+If the user wants to switch the guard off "to test real API calls", tell them once that it isn't needed. `vault.py run` makes the real call with the real values on their computer; only Claude's view is masked. Then respect their choice.
+
+If the guard is off and real values appear in the conversation, still follow rules 1 and 8: don't copy them into files, docs or commits.
+
 ## Tuning
 
 - `.prd/guard-allow.txt` lists values that are never treated as secrets (one per line), such as a public demo IP.
-- Start a message with `#guard-off` to send it unchecked.
-- Set `"guard": false` in `.prd/config.json` to switch the guard off for one project.

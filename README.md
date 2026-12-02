@@ -51,7 +51,36 @@ They are now saved only on this computer, in .prd/vault.json:
 Send your message again using the placeholders above…
 ```
 
-You resend it with `{{SERVER_IP}}` and `{{DATABASE_URL}}`. From then on:
+### Choose what happens: guard off, auto placeholders, or manual placeholders
+
+When a message contains credentials, a small pop-up asks what to do (macOS, or Linux with `zenity`):
+
+| Option | What happens |
+|---|---|
+| **Send with real values (this message only)** | The message goes to Claude unchanged. Use it for a one-off test. |
+| **Turn guard off for this project (testing)** | No checks until you turn it back on. Each message that contains credentials shows a reminder that the guard is off. |
+| **Auto placeholders** | The message is rewritten (`78.23.42.3` → `{{SERVER_IP}}`) and **copied to your clipboard**. Paste it and press Enter. |
+| **Auto placeholders, and stop asking** | The same, and auto becomes the default for this project. |
+| **Manual placeholders** | You rewrite the message yourself using the names shown. Cancel does the same. |
+
+Claude Code hooks can block a message but can't edit and resend it for you. That's why auto mode puts the rewritten message on your clipboard instead.
+
+When there's no pop-up (Windows, SSH, or a desktop that can't show it), the message is blocked, and the rewritten message is shown for you to copy. You switch modes by starting a message with a tag:
+
+| Tag at the start of a message | Effect |
+|---|---|
+| `#guard-off` | Send this one message with real values |
+| `#guard-off-project` | Guard off for this project (testing) |
+| `#guard-on` | Guard on, asks each time (default) |
+| `#guard-auto` / `#guard-manual` | Guard on, always auto / always manual |
+
+You can also run `python3 .prd/vault.py mode ask|auto|manual|off` in your terminal.
+
+**Testing real API calls doesn't need the guard off.** With placeholders, Claude runs the call through `vault.py run`, which puts the real key or IP in on your computer, makes the real request, and masks the values in what Claude sees.
+
+### After that
+
+You resend the message with `{{SERVER_IP}}` and `{{DATABASE_URL}}`. From then on:
 
 - **Claude works with the placeholders only.** It runs commands through `vault.py run`, which swaps the real values in on your machine and masks them in the output, so Claude sees `connected to {{SERVER_IP}}`.
 - **Config files** are written from templates (`.env.template` → `.env`) without the values ever passing through Claude.
@@ -70,6 +99,7 @@ python3 .prd/vault.py list                 # names only, never values
 python3 .prd/vault.py import .env          # move an existing .env into the vault → .env.template
 python3 .prd/vault.py reveal PRD.md        # PRD.revealed.md with real values, for your eyes
 python3 .prd/vault.py remove DB_HOST
+python3 .prd/vault.py mode auto         # ask | auto | manual | off
 ```
 
 Claude uses `run`, `render`, `import`, `mask` and `scan`. Each of these prints placeholders, never values.
@@ -82,7 +112,7 @@ Claude uses `run`, `render`, `import`, `mask` and `scan`. Each of these prints p
 | Claude Code, skill folder only (no plugin) | No automatic blocking. Claude follows the placeholder rules and can use the vault, but store secrets with `vault.py set` *before* mentioning them. |
 | Claude apps (claude.ai, desktop, mobile) | Rules only. Anything you type in chat has already reached the model. The skill won't repeat or write down your secrets and will ask you to rotate anything sensitive, but it can't un-see it. Don't paste credentials there. |
 
-Escape hatches: start a message with `#guard-off` to send it unchecked; list safe values in `.prd/guard-allow.txt`; set `"guard": false` in `.prd/config.json` to turn the guard off for a project.
+Fine-tuning: list values that should never be treated as secrets in `.prd/guard-allow.txt`, and see the tags above for switching modes.
 
 > The guard is a strong safety net, not a sandbox. A determined command could still print a secret in a way the masking doesn't catch, and blocked messages can still appear in Claude Code's local transcript files on your machine. Keep production credentials rotated and least-privilege.
 
